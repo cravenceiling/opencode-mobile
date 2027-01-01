@@ -11,10 +11,13 @@ import ai.opencode.core.store.StoreOf
 import ai.opencode.core.store.observe
 import ai.opencode.core.store.scope
 import ai.opencode.core.ui.LocalAccessibilityFocusMoves
+import ai.opencode.core.ui.LocalScreenCovered
 import ai.opencode.core.ui.OpenCodeIconButton
 import ai.opencode.core.ui.OpenCodeIconButtonStyle
 import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.core.ui.SFSymbol
+import ai.opencode.feature.drawer.automations.AutomationsContract
+import ai.opencode.feature.drawer.automations.AutomationsScreen
 import ai.opencode.feature.drawer.catchup.CatchUpChrome
 import ai.opencode.feature.drawer.catchup.CatchUpFeature
 import ai.opencode.feature.drawer.catchup.CatchUpStage
@@ -80,6 +83,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -92,6 +96,8 @@ import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -122,6 +128,7 @@ fun HomeView(
 
     val settingsShown by store.observe { it.settings != null }
     val settingsAtRoot by store.observe { it.settings?.path?.isEmpty() ?: true }
+    val automationsShown by store.observe { it.automations != null }
     BoxWithConstraints(modifier.fillMaxSize()) {
         // A large window lists the sessions in a sidebar beside the session and floats
         // Settings over them; anything smaller slides the phone's drawer under it.
@@ -137,13 +144,19 @@ fun HomeView(
             floating = usesSidebar,
             settings = { HomeSettings(store) },
         ) {
-            ai.opencode.feature.composer.OpenCodeSheetHost {
-                Box(Modifier.fillMaxSize()) {
-                    SideEffect { view.usesSidebar = usesSidebar }
-                    if (hasDetail) HomeLayout(store, view, usesSidebar, drawerWidth, reducedMotion)
-                    HomeSidebarEffects(store, view, usesSidebar)
+            // Home stays composed beneath Automations, out of TalkBack's reach and with its animations paused.
+            Box(if (automationsShown) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalScreenCovered provides (automationsShown || LocalScreenCovered.current)) {
+                    ai.opencode.feature.composer.OpenCodeSheetHost {
+                        Box(Modifier.fillMaxSize()) {
+                            SideEffect { view.usesSidebar = usesSidebar }
+                            if (hasDetail) HomeLayout(store, view, usesSidebar, drawerWidth, reducedMotion)
+                            HomeSidebarEffects(store, view, usesSidebar)
+                        }
+                    }
                 }
             }
+            if (automationsShown) HomeAutomations(store)
         }
     }
     HomeSettingsBack(store)
@@ -152,7 +165,7 @@ fun HomeView(
     // Hosted on Home, so deletes from the session's own menu confirm too.
     HomeDeleteConfirmation(store)
     HomeRenamePrompt(store)
-    HomeKeyboardShortcuts(store, view)
+    if (!automationsShown) HomeKeyboardShortcuts(store, view)
     // Report a Problem and its toast.
     TraceUploadsHost(store.rememberScope({ it.traces }, HomeFeature.Action::Traces))
 }
@@ -176,6 +189,7 @@ private fun HomeLayout(
     // A subagent or a web page pushed over the session: its back gesture has the drag.
     val pushed by store.observe { it.subagentStack.isNotEmpty() || it.sessionDetail?.browser?.pageID != null }
     val settingsShown by store.observe { it.isSettingsShown }
+    val automationsShown by store.observe { it.automations != null }
     val sheetPresented by store.observe { it.topDetail?.activePicker != null || it.topDetail?.shellOutput != null }
     val catchUpProxy = remember { CatchUpStageProxy() }
     val currentReducedMotion by rememberUpdatedState(reducedMotion)
@@ -244,7 +258,7 @@ private fun HomeLayout(
         },
         contentSessionID = DrawerKeyboard.closingSession(chosen = view.chosenSessionID, shown = selectedSessionID),
         isContentPushed = pushed,
-        isSheetPresented = settingsShown || sheetPresented,
+        isSheetPresented = settingsShown || automationsShown || sheetPresented,
         content = {
             ai.opencode.feature.composer.OpenCodeSheetPane(ComposerTunables.horizontalMargin.dp, Modifier.fillMaxSize()) {
                 HomeSessionStack(store, view, usesSidebar, onCatchUpOpen = {
@@ -382,6 +396,7 @@ private fun HomeSessionStack(
     val entries by store.observe(::stackEntries)
     val catchingUp by store.observe { it.catchUp != null }
     val drawerOpen by store.observe { it.isDrawerOpen }
+    val automationsShown by store.observe { it.automations != null }
     val sheetPresented by store.observe {
         val top = it.topDetail
         top?.activePicker != null || top?.shellOutput != null
@@ -409,7 +424,7 @@ private fun HomeSessionStack(
             }
         },
         modifier = Modifier.fillMaxSize(),
-        enabled = !catchingUp && !drawerOpen && !view.isSessionDrawerPresented && !sheetPresented,
+        enabled = !catchingUp && !automationsShown && !drawerOpen && !view.isSessionDrawerPresented && !sheetPresented,
         root = {
             SessionView(
                 root,
@@ -739,6 +754,27 @@ private fun HomeSettings(store: StoreOf<HomeFeature.State, HomeFeature.Action>) 
         )
     }
     CompositionLocalProvider(LocalAppearanceTranscriptPreview provides AppearanceTranscriptPreviewRows) { SettingsView(settings) }
+}
+
+/** The presented Automations ([HomeFeature.State.automations]), covering the whole window. */
+@Composable
+private fun HomeAutomations(store: StoreOf<HomeFeature.State, HomeFeature.Action>) {
+    val automations = remember(store) {
+        var last: AutomationsContract.State? = null
+        store.scope<HomeFeature.State, HomeFeature.Action, AutomationsContract.State, AutomationsContract.Action>(
+            state = { home -> home.automations?.also { last = it } ?: last ?: AutomationsContract.State(currentServer = home.server) },
+            action = { HomeFeature.Action.Automations(PresentationAction.Presented(it)) },
+        )
+    }
+    // Focus left in the composer would keep its keyboard up over this screen.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(Unit) { focus.clearFocus(force = true) }
+    // Registered before the screen's own handlers, which take Back first for a page or sheet of theirs.
+    BackHandler { automations.send(AutomationsContract.Action.CloseTapped) }
+    // A Surface also takes the touches that would reach Home beneath.
+    Surface(Modifier.fillMaxSize(), color = OpenCodeTheme.colors.canvas, contentColor = OpenCodeTheme.colors.text) {
+        AutomationsScreen(automations, Modifier.fillMaxSize())
+    }
 }
 
 /**

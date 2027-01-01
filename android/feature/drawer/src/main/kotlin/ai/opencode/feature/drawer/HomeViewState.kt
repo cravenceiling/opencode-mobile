@@ -173,8 +173,16 @@ class HomeViewState internal constructor(
         store.send(HomeFeature.Action.WhatsNew(WhatsNewFeature.Action.ButtonTapped))
     }
 
+    /** The drawer's Automations row. */
+    fun openAutomations() {
+        keyboardHold?.cardWillChange()
+        closeSessionDrawer()
+        store.send(HomeFeature.Action.AutomationsTapped)
+    }
+
     /** The screen a screen recording names while nothing covers Home. */
     fun screenName(state: HomeFeature.State = this.state): String {
+        if (state.automations != null) return "Automations"
         if (state.catchUp != null) return "Catch Up"
         if (isSessionDrawerPresented || state.isDrawerOpen) return "Sessions"
         val top = state.topDetail ?: return "Sessions"

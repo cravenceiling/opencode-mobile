@@ -12,6 +12,14 @@ import ai.opencode.server.live.subscribeTerminal
 import ai.opencode.server.live.markdownImageCacheKey
 import ai.opencode.server.live.requestActiveSessionParents
 import ai.opencode.server.live.requestAgents
+import ai.opencode.server.live.requestCreateAutomation
+import ai.opencode.server.live.requestDeleteAutomation
+import ai.opencode.server.live.requestGetAutomation
+import ai.opencode.server.live.requestListAutomations
+import ai.opencode.server.live.requestPauseAutomation
+import ai.opencode.server.live.requestResumeAutomation
+import ai.opencode.server.live.requestRunAutomation
+import ai.opencode.server.live.requestUpdateAutomation
 import ai.opencode.server.live.requestAllRunningJobs
 import ai.opencode.server.live.requestArchiveSession
 import ai.opencode.server.live.requestArchivedSessions
@@ -99,8 +107,11 @@ import ai.opencode.server.live.requestViewSession
 import ai.opencode.server.live.requestWaitForIdle
 import ai.opencode.server.live.subscribeEventsSharingWindows
 import ai.opencode.server.live.uploadFile
+import ai.opencode.server.model.AutomationsListResult
+import ai.opencode.server.model.CreateAutomationRequest
 import ai.opencode.server.model.FileReadTarget
 import ai.opencode.server.model.OpenCodeAutocompleteAgent
+import ai.opencode.server.model.OpenCodeAutomation
 import ai.opencode.server.model.OpenCodeAutocompleteCommand
 import ai.opencode.server.model.OpenCodeAutocompleteFile
 import ai.opencode.server.model.OpenCodeAutocompleteMentions
@@ -140,6 +151,7 @@ import ai.opencode.server.model.OpenCodeUploadEvent
 import ai.opencode.server.model.TranscriptionModel
 import ai.opencode.server.model.TranscriptionRequest
 import ai.opencode.server.model.TranscriptionSupport
+import ai.opencode.server.model.UpdateAutomationRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.JsonObject
@@ -363,6 +375,15 @@ data class OpenCodeClient(
     val removeTerminal: suspend (server: OpenCodeServer, ptyID: String) -> Unit,
     /** Snapshot and live output as an observer. Cancelling detaches without ending the shell. */
     val connectTerminal: (server: OpenCodeServer, ptyID: String) -> Flow<TerminalEvent>,
+    /** The server's automations, oldest first; [sessionID] narrows to one Session's and [directory] to one project's. */
+    val listAutomations: suspend (server: OpenCodeServer, directory: String?, sessionID: String?) -> AutomationsListResult = { _, _, _ -> AutomationsListResult.Loaded(emptyList()) },
+    val getAutomation: suspend (server: OpenCodeServer, id: String) -> OpenCodeAutomation = { _, _ -> unimplemented("getAutomation") },
+    val createAutomation: suspend (server: OpenCodeServer, request: CreateAutomationRequest) -> OpenCodeAutomation = { _, _ -> unimplemented("createAutomation") },
+    val updateAutomation: suspend (server: OpenCodeServer, id: String, request: UpdateAutomationRequest) -> OpenCodeAutomation = { _, _, _ -> unimplemented("updateAutomation") },
+    val pauseAutomation: suspend (server: OpenCodeServer, id: String) -> OpenCodeAutomation = { _, _ -> unimplemented("pauseAutomation") },
+    val resumeAutomation: suspend (server: OpenCodeServer, id: String) -> OpenCodeAutomation = { _, _ -> unimplemented("resumeAutomation") },
+    val runAutomation: suspend (server: OpenCodeServer, id: String) -> OpenCodeAutomation = { _, _ -> unimplemented("runAutomation") },
+    val deleteAutomation: suspend (server: OpenCodeServer, id: String) -> Unit = { _, _ -> unimplemented("deleteAutomation") },
     /** [homeAttention] split into approvals and questions; null reads [homeAttention] instead. */
     val homeAttentionBreakdown: (suspend (server: OpenCodeServer, roots: List<OpenCodeSession>, directories: List<String>) -> OpenCodeAttention)? = null,
     /** Every running background job on the server; null skips the read. */
@@ -485,6 +506,14 @@ data class OpenCodeClient(
             createTerminal = ::requestCreateTerminal,
             removeTerminal = ::requestRemoveTerminal,
             connectTerminal = ::subscribeTerminal,
+            listAutomations = ::requestListAutomations,
+            getAutomation = ::requestGetAutomation,
+            createAutomation = ::requestCreateAutomation,
+            updateAutomation = ::requestUpdateAutomation,
+            pauseAutomation = ::requestPauseAutomation,
+            resumeAutomation = ::requestResumeAutomation,
+            runAutomation = ::requestRunAutomation,
+            deleteAutomation = ::requestDeleteAutomation,
         )
 
         /**
@@ -596,6 +625,14 @@ data class OpenCodeClient(
                     createTerminal = { _, _, _, _ -> unimplemented("createTerminal") },
                     removeTerminal = { _, _ -> },
                     connectTerminal = { _, _ -> emptyFlow() },
+                    listAutomations = { _, _, _ -> AutomationsListResult.Loaded(emptyList()) },
+                    getAutomation = { _, _ -> unimplemented("getAutomation") },
+                    createAutomation = { _, _ -> unimplemented("createAutomation") },
+                    updateAutomation = { _, _, _ -> unimplemented("updateAutomation") },
+                    pauseAutomation = { _, _ -> unimplemented("pauseAutomation") },
+                    resumeAutomation = { _, _ -> unimplemented("resumeAutomation") },
+                    runAutomation = { _, _ -> unimplemented("runAutomation") },
+                    deleteAutomation = { _, _ -> unimplemented("deleteAutomation") },
                 )
             }
 
