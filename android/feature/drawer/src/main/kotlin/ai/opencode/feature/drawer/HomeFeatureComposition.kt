@@ -19,6 +19,8 @@ import ai.opencode.feature.drawer.HomeFeature.Action
 import ai.opencode.feature.drawer.HomeFeature.State
 import ai.opencode.feature.composer.DictationClient
 import ai.opencode.feature.composer.DictationFeature
+import ai.opencode.feature.drawer.automations.AutomationsContract
+import ai.opencode.feature.drawer.automations.AutomationsFeature
 import ai.opencode.feature.drawer.catchup.CatchUpFeature
 import ai.opencode.feature.media.PageReaderClient
 import ai.opencode.feature.drawer.notices.DeliveredNotificationsClient
@@ -47,6 +49,7 @@ import java.util.UUID
 
 private object SessionDetailSlot
 private object SettingsSlot
+private object AutomationsSlot
 private object SubagentStackSlot
 
 internal fun HomeFeature.builtBody(): Reducer<State, Action> {
@@ -86,7 +89,7 @@ internal fun HomeFeature.builtBody(): Reducer<State, Action> {
 private fun HomeFeature.fullBody(): Reducer<State, Action> =
     ifLet<State, Action, SettingsFeature.State, SettingsFeature.Action>(
         id = SettingsSlot,
-        parent = wakingHiddenSessions(homeReducers()),
+        parent = automationsPresented(wakingHiddenSessions(homeReducers())),
         state = { it.settings },
         setState = { s: State, c: SettingsFeature.State? -> s.copy(settings = c) },
         action = { (it as? Action.SettingsScreen)?.action },
@@ -133,6 +136,18 @@ private fun HomeFeature.fullBody(): Reducer<State, Action> =
                 Reduced(state, Effect.send(Action.SettingsScreen(PresentationAction.Presented(new))))
             }
         }
+
+/** Automations runs presented over Home's reducers ([State.automations]), as Settings does. */
+private fun automationsPresented(parent: Reducer<State, Action>): Reducer<State, Action> =
+    ifLet<State, Action, AutomationsContract.State, AutomationsContract.Action>(
+        id = AutomationsSlot,
+        parent = parent,
+        state = { it.automations },
+        setState = { s: State, c: AutomationsContract.State? -> s.copy(automations = c) },
+        action = { (it as? Action.Automations)?.action },
+        embed = Action::Automations,
+        child = AutomationsFeature(),
+    )
 
 private fun HomeFeature.homeReducers(): Reducer<State, Action> = combine(
     scope(

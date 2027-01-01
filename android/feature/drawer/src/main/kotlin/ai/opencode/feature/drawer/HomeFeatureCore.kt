@@ -2,14 +2,19 @@ package ai.opencode.feature.drawer
 
 import ai.opencode.feature.session.*
 import ai.opencode.core.dependencies.dependency
+import ai.opencode.core.sharing.SharedKeys
+import ai.opencode.core.sharing.shared
 import ai.opencode.core.store.Effect
 import ai.opencode.core.store.PresentationAction
 import ai.opencode.core.store.Reduced
 import ai.opencode.feature.drawer.HomeFeature.Action
 import ai.opencode.feature.drawer.HomeFeature.State
+import ai.opencode.feature.drawer.automations.AutomationsContract
+import ai.opencode.feature.drawer.automations.AutomationsFeature
 import ai.opencode.feature.session.SessionFeature
 import ai.opencode.feature.settings.HomeSettingsFeature
 import ai.opencode.server.OpenCodeServerEvent
+import ai.opencode.server.ServerSharedKeys
 
 /*
  * Home's own reducer, routing each action to the area that handles it, then absorbing shared drafts
@@ -25,6 +30,8 @@ internal fun HomeFeature.core(state: State, action: Action): Reduced<State, Acti
         s = others.state
         effect = Effect.merge(effect, others.effect)
     }
+    // A notification, a shortcut or a share opens its session in front of Automations.
+    if (s.automations != null && action.opensSession) s = s.copy(automations = null)
     val persists = when (action) {
         is Action.SnapshotRefreshed, is Action.DefaultDirectoryLoaded, is Action.DeleteSessionConfirmed, is Action.DeleteSessionResponse,
         is Action.RenameSessionResponse,
@@ -45,6 +52,10 @@ internal fun HomeFeature.core(state: State, action: Action): Reduced<State, Acti
     if (persists) s = s.persistingSnapshot(dependency(HomeSnapshotDate).now())
     return Reduced(s, effect)
 }
+
+private val Action.opensSession: Boolean
+    get() = this is Action.SessionTapped || this is Action.SystemActionOpened || this is Action.SharesReceived ||
+        this == Action.NewSessionTapped || this is Action.NewSessionInProjectTapped
 
 private fun HomeFeature.coreRoute(state: State, action: Action): Reduced<State, Action> = when (action) {
     is Action.CatchUp -> reduceCatchUp(state, action.action)
@@ -223,6 +234,44 @@ private fun HomeFeature.coreRoute(state: State, action: Action): Reduced<State, 
 
     is Action.WhatsNew -> reduceWhatsNew(state, action.action)
     is Action.SettingsScreen -> reduceSettingsScreen(state, action.action)
+
+    Action.AutomationsTapped ->
+        if (state.automations != null) {
+            Reduced(state)
+        } else {
+            val automations = AutomationsFeature.initialState(
+                currentServer = state.server,
+                currentProjects = state.projects,
+                currentSessions = state.sessions,
+                otherServers = state.otherServers,
+                savedServers = shared(ServerSharedKeys.savedServers).value,
+                hiddenServerIDs = shared(SharedKeys.sessionListHiddenServerIDs).value,
+                cachedSnapshots = shared(ServerSharedKeys.cachedHomeSnapshots).value,
+            )
+            Reduced(
+                state.copy(automations = automations),
+                Effect.send(Action.Automations(PresentationAction.Presented(AutomationsContract.Action.Task))),
+            )
+        }
+
+    is Action.Automations -> {
+        val presented = (action.action as? PresentationAction.Presented)?.action
+        when (val delegate = (presented as? AutomationsContract.Action.Delegate)?.action) {
+            null -> Reduced(state)
+            AutomationsContract.DelegateAction.Close -> Reduced(state.copy(automations = null))
+            is AutomationsContract.DelegateAction.ServerShownChanged -> setOtherServerShown(state, delegate.serverID, delegate.on)
+            is AutomationsContract.DelegateAction.OpenSession -> {
+                val closed = state.copy(automations = null)
+                if (delegate.server.persistenceID != state.server.persistenceID) {
+                    Reduced(closed, Effect.send(Action.Delegate(HomeFeature.DelegateAction.SessionOnServerTapped(delegate.server, delegate.sessionID))))
+                } else if (closed.sessions.any { it.id == delegate.sessionID }) {
+                    Reduced(closed, Effect.send(Action.SessionTapped(delegate.sessionID)))
+                } else {
+                    openSessionLink(closed, delegate.sessionID)
+                }
+            }
+        }
+    }
 
     is Action.Delegate -> when (val delegate = action.action) {
         // Named here as well as in AppFeature (which persists it), so the publications watching this

@@ -24,10 +24,13 @@ import ai.opencode.feature.drawer.motion.DrawerTimeReveal
 import ai.opencode.feature.drawer.motion.drawerPanList
 import ai.opencode.feature.drawer.style.DrawerEmptyPinDropZone
 import ai.opencode.feature.drawer.style.DrawerHeaderScrollState
+import ai.opencode.feature.drawer.style.DrawerMetrics
 import ai.opencode.feature.drawer.style.DrawerSectionHeaderKind
 import ai.opencode.feature.drawer.style.DrawerTunables
 import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.model.OpenCodeProject
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -92,6 +96,7 @@ class DrawerListActions(
     val openCatchUp: () -> Unit,
     val openWhatsNew: () -> Unit,
     val hideWhatsNew: () -> Unit,
+    val openAutomations: () -> Unit = {},
     /** Session List Options: + on a project's header. */
     val newSessionInProject: (directory: String) -> Unit,
     /** Session List Options: opens the List options sheet. */
@@ -339,6 +344,9 @@ fun DrawerListView(
         onDispose { pinDrag.detach(host) }
     }
 
+    // With What's New's row: not while searching, nor over Server Flow's ghost rows.
+    val showsAutomations = DrawerListItem.WhatsNew in model.sections[DrawerListSection.top].orEmpty()
+
     fun beginPinDrag(rowKey: String, fingerY: Float) {
         val pinnedIDs = model.sections[DrawerListSection.pinned].orEmpty()
             .mapNotNull { (it as? DrawerListItem.Session)?.id }
@@ -354,7 +362,7 @@ fun DrawerListView(
             pinnedIDs = pinnedIDs,
             recentIDs = recentIDs,
             unpinnedRecentsIndex = unpinnedOrder.indexOf(rowKey).coerceAtLeast(0),
-            showsShortcuts = model.search.isEmpty() && (model.shortcuts.showsCatchUp || model.shortcuts.showsWhatsNew),
+            showsShortcuts = showsAutomations,
             reducedMotion = currentInputs.value.reducedMotion,
             fingerY = fingerY,
             onZoneCrossed = { store.send(HomeFeature.Action.DrawerPinZoneCrossed(it)) },
@@ -454,7 +462,7 @@ fun DrawerListView(
                 .testTag("drawer-list"),
         ) {
             val current = model
-            itemsIndexed(current.items, key = { _, item -> item.key }, contentType = { _, item -> contentType(item) }) { _, item ->
+            fun rows(items: List<DrawerListItem>) = itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, item -> contentType(item) }) { _, item ->
                 // The dragged row draws above every other item, headers included, through its drag,
                 // landing and settle. The z-order has to sit on the item's root: the list orders
                 // its items, not their content.
@@ -586,6 +594,21 @@ fun DrawerListView(
                 }
                 }
             }
+            rows(current.sections[DrawerListSection.top].orEmpty())
+            if (showsAutomations) {
+                item(key = AUTOMATIONS_KEY, contentType = AUTOMATIONS_KEY) {
+                    val hasRowAbove = current.shortcuts.showsCatchUp || current.shortcuts.showsWhatsNew
+                    val top by animateDpAsState(
+                        if (hasRowAbove) DrawerTunables.shortcutsGap else DrawerTunables.shortcutsTop,
+                        if (shortcutsAnimate) MotionRole.Layout.animation(reduceMotion = current.reducedMotion) else snap(),
+                    )
+                    DrawerAutomationsButton(
+                        onClick = { currentActions.openAutomations() },
+                        modifier = Modifier.padding(horizontal = DrawerMetrics.rowEdge).padding(top = top.coerceAtLeast(0.dp)),
+                    )
+                }
+            }
+            rows(current.sections[DrawerListSection.pinned].orEmpty() + current.sections[DrawerListSection.recents].orEmpty())
         }
     }
 }
@@ -762,6 +785,8 @@ private fun pinDragKey(key: Any): DrawerPinDrag.ItemKey? {
         else -> null
     }
 }
+
+private const val AUTOMATIONS_KEY = "automations-entry"
 
 /** How long leaving Catch Up offers TalkBack its row: well past the two frames the request waits. */
 private const val CATCH_UP_RETURN_FOCUS_MS = 1_000L

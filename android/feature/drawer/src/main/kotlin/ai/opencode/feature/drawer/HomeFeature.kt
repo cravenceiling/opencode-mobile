@@ -14,6 +14,7 @@ import ai.opencode.core.sharing.shared
 import ai.opencode.core.store.PresentationAction
 import ai.opencode.core.store.Reduced
 import ai.opencode.core.store.Reducer
+import ai.opencode.feature.drawer.automations.AutomationsContract
 import ai.opencode.feature.drawer.catchup.CatchUpFeature
 import ai.opencode.devtools.traces.TraceUploadsFeature
 import ai.opencode.feature.composer.ComposerPersistence
@@ -198,6 +199,8 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
          * Settings' root.
          */
         val settingsVoicePage: VoiceSettingsPage? = null,
+        /** Automations, full screen over Home. Presented: its effects end when it closes. */
+        val automations: AutomationsContract.State? = null,
         /** The run the Session Live Activity follows (Experimental), from an accepted send until it settles or another send takes over. */
         val sessionActivity: SessionLiveActivity.Tracked? = null,
         val sessionDetail: SessionFeature.State? = null,
@@ -481,11 +484,12 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
 
         /**
          * Home has moved toward another screen, or shows something over the session: Catch Up,
-         * Settings, What's New, a push, a pending open, or a confirmation.
+         * Settings, What's New, Automations, a push, a pending open, or a confirmation.
          */
         val presentsOverHome: Boolean
             get() = catchUp != null ||
                 isSettingsShown ||
+                automations != null ||
                 pendingDeletion != null ||
                 pendingRename != null ||
                 sidebar.prompt != null ||
@@ -679,6 +683,10 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
         data class Settings(val action: HomeSettingsFeature.Action) : Action
         /** The presented Settings ([State.settings]); its delegates are handled in `HomeFeatureSettings.kt`. */
         data class SettingsScreen(val action: PresentationAction<SettingsFeature.Action>) : Action
+        /** The drawer's Automations row. */
+        data object AutomationsTapped : Action
+        /** The presented Automations ([State.automations]). */
+        data class Automations(val action: PresentationAction<AutomationsContract.Action>) : Action
         data class SearchChanged(val text: String) : Action
         /** The view popped (or pushed) Settings. */
         data class SettingsShownChanged(val isShown: Boolean) : Action

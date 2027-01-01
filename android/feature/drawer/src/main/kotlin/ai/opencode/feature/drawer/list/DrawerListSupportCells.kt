@@ -258,6 +258,20 @@ fun DrawerWhatsNewButton(action: () -> Unit, onHide: () -> Unit, modifier: Modif
     }
 }
 
+/** The Automations row: a clock and the title. */
+@Composable
+fun DrawerAutomationsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    DrawerShortcutLabel(
+        title = stringResource(R.string.drawer_automations_title),
+        systemImage = "clock",
+        modifier = modifier
+            .testTag("drawer-automations")
+            .clip(RoundedCornerShape(DrawerMetrics.rowCornerRadius))
+            .background(OpenCodeTheme.colors.drawerCanvas)
+            .clickable(role = Role.Button, onClick = onClick),
+    )
+}
+
 /**
  * The shortcut's fold: height from the top, a fade and a scale toward the top
  * ([DrawerMotionTunables.SHORTCUT_SCALE], not under Reduce Motion), on the layout spring. While it

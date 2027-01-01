@@ -329,6 +329,7 @@ fun HomeDrawer(
             held = selection::toggle,
             openCatchUp = viewState::openCatchUp,
             openWhatsNew = viewState::openWhatsNew,
+            openAutomations = viewState::openAutomations,
             hideWhatsNew = { store.send(HomeFeature.Action.WhatsNew(WhatsNewFeature.Action.HideTapped)) },
             newSessionInProject = viewState::startNewSessionInProject,
             openOptions = { showsListOptions = true },
