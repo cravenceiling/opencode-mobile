@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Butunlay</string>
     <string name="drawer_sidebar_move_up">Yuqoriga koʻchirish</string>
     <string name="drawer_sidebar_move_down">Pastga koʻchirish</string>
+    <string name="drawer_section_servers">Serverlar</string>
+    <string name="drawer_list_options_servers">Serverlar</string>
+    <string name="drawer_new_session_on_server">%1$s serverida yangi sessiya</string>
+    <string name="drawer_choose_server">Serverni tanlash</string>
 </resources>

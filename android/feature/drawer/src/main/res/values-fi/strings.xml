@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Pysyvästi</string>
     <string name="drawer_sidebar_move_up">Siirrä ylös</string>
     <string name="drawer_sidebar_move_down">Siirrä alas</string>
+    <string name="drawer_section_servers">Palvelimet</string>
+    <string name="drawer_list_options_servers">Palvelimet</string>
+    <string name="drawer_new_session_on_server">Uusi istunto palvelimella %1$s</string>
+    <string name="drawer_choose_server">Valitse palvelin</string>
 </resources>

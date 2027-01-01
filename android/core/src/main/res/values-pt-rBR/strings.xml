@@ -72,4 +72,5 @@
     <string name="core_this_device_name_tablet">tablet</string>
     <string name="core_this_device_casual_name_phone">celular</string>
     <string name="core_this_device_casual_name_tablet">tablet</string>
+    <string name="core_session_list_grouping_server_title">Servidor</string>
 </resources>

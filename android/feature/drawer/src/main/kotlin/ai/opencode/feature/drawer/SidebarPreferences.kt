@@ -26,7 +26,7 @@ enum class SidebarSort(@StringRes private val titleRes: Int) {
     val groupings: List<SessionListGrouping>
         get() = when (this) {
             Recent -> SessionListGrouping.entries
-            Manual -> listOf(SessionListGrouping.None, SessionListGrouping.Project)
+            Manual -> listOf(SessionListGrouping.None, SessionListGrouping.Project, SessionListGrouping.Server)
         }
 }
 
@@ -108,6 +108,7 @@ data class SidebarState(
     val sections: List<SidebarSection> = emptyList(),
     val hiddenEntries: Map<String, SidebarHiddenEntry> = emptyMap(),
     val manualOrder: Map<String, List<String>> = emptyMap(),
+    val multiServerManualOrder: List<String> = emptyList(),
     val prompt: SidebarPrompt? = null,
 ) {
     companion object {
@@ -116,6 +117,7 @@ data class SidebarState(
             sections = shared(SidebarSharedKeys.sections).value,
             hiddenEntries = shared(SidebarSharedKeys.hiddenEntries).value,
             manualOrder = shared(SidebarSharedKeys.manualOrder).value,
+            multiServerManualOrder = shared(SidebarSharedKeys.multiServerManualOrder).value,
         )
     }
 }
@@ -129,4 +131,6 @@ object SidebarSharedKeys {
         SharedKey.fileStorage<Map<String, SidebarHiddenEntry>>(FileDirectory.Documents, "sidebar-hidden-entries.json", emptyMap())
     val manualOrder =
         SharedKey.fileStorage<Map<String, List<String>>>(FileDirectory.Documents, "sidebar-manual-order.json", emptyMap())
+    val multiServerManualOrder =
+        SharedKey.fileStorage<List<String>>(FileDirectory.Documents, "sidebar-multi-manual-order.json", emptyList())
 }

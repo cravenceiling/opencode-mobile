@@ -70,4 +70,5 @@
     <string name="core_this_device_name_tablet">ແທັບເລັດ</string>
     <string name="core_this_device_casual_name_phone">ໂທລະສັບ</string>
     <string name="core_this_device_casual_name_tablet">ແທັບເລັດ</string>
+    <string name="core_session_list_grouping_server_title">ເຊີບເວີ</string>
 </resources>

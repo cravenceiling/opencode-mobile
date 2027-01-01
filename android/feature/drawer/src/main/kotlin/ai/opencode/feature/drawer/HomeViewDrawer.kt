@@ -57,10 +57,15 @@ import ai.opencode.feature.drawer.style.DrawerHeaderBackdrop
 import ai.opencode.feature.drawer.style.DrawerMetrics
 import ai.opencode.feature.drawer.style.DrawerTunables
 import ai.opencode.feature.drawer.switcher.ServerFlowTitle
+import ai.opencode.feature.drawer.switcher.drawerTitleServers
 import ai.opencode.feature.session.ComposerTunables
 import ai.opencode.feature.settings.whatsnew.WhatsNewFeature
 import ai.opencode.feature.voice.FloatingCallCenter
 import ai.opencode.feature.voice.floatingCallDrawerButton
+import ai.opencode.server.OpenCodeServer
+import ai.opencode.server.ServerSharedKeys
+import ai.opencode.server.friendlyName
+import ai.opencode.server.model.OpenCodeHomeSnapshot
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.expandHorizontally
@@ -86,6 +91,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import ai.opencode.core.ui.OpenCodeAlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -116,8 +123,10 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -198,6 +207,53 @@ fun HomeDrawer(
     val current by store.observe { it.server }
     val switchingTo by store.observe { it.switchingTo }
     val serverSwapTarget = ServerSwapTarget(current, switchingTo)
+    val connectionStatus by store.observe { it.connectionStatus }
+    val credentialsRejected by store.observe { it.credentialsRejected }
+    val otherServersMap by store.observe { it.otherServers }
+    val savedServers by remember { shared(ServerSharedKeys.savedServers).flow }.collectAsState()
+    val hiddenServerIDs by remember { shared(SharedKeys.sessionListHiddenServerIDs).flow }.collectAsState()
+    val cachedSnapshots by remember { shared(ServerSharedKeys.cachedHomeSnapshots).flow }.collectAsState()
+    val allServers = remember(current, savedServers) { drawerTitleServers(current, savedServers) }
+    val serverStatuses: Map<String, OtherServerConnectionStatus> = buildMap {
+        put(
+            current.persistenceID,
+            when {
+                connectionStatus == HomeConnectionFeature.State.ConnectionStatus.connected -> OtherServerConnectionStatus.Connected
+                connectionStatus == HomeConnectionFeature.State.ConnectionStatus.reconnecting -> OtherServerConnectionStatus.Connecting
+                credentialsRejected -> OtherServerConnectionStatus.SignInFailed
+                else -> OtherServerConnectionStatus.Offline
+            },
+        )
+        for ((id, state) in otherServersMap) put(id, state.status)
+    }
+    val newSessionEnabled = if (allServers.size > 1) {
+        allServers.any {
+            val status = serverStatuses[it.persistenceID]
+            status != OtherServerConnectionStatus.Offline && status != OtherServerConnectionStatus.SignInFailed
+        }
+    } else {
+        !disconnected
+    }
+    val drawerOtherServers = remember(savedServers, cachedSnapshots, current, hiddenServerIDs, serverStatuses) {
+        savedServers
+            .filter { it.persistenceID != current.persistenceID && it.persistenceID !in hiddenServerIDs }
+            .map { server ->
+                val cached = cachedSnapshots[server.persistenceID]
+                DrawerOtherServer(
+                    server = server,
+                    snapshot = cached?.snapshot ?: OpenCodeHomeSnapshot(emptyList(), emptyList(), emptySet()),
+                    capturedAt = cached?.capturedAt,
+                    attentionSessionIDs = cached?.attentionSessionIDs.orEmpty(),
+                    questionSessionIDs = cached?.questionSessionIDs.orEmpty(),
+                    status = serverStatuses[server.persistenceID] ?: OtherServerConnectionStatus.Connecting,
+                )
+            }
+    }
+    LaunchedEffect(savedServers, hiddenServerIDs) {
+        if (savedServers.size > 1 || otherServersMap.isNotEmpty()) {
+            store.send(HomeFeature.Action.OtherServer(OtherServerAction.SyncServers))
+        }
+    }
 
     // Always draws its own bottom edge.
     val hardBottomEdge = highContrast || DrawerTunables.bottomEdge == DrawerEdgeStyle.Hard
@@ -257,6 +313,9 @@ fun HomeDrawer(
             showsCount = showsCount,
             collapsedSections = collapsedSections,
             expandedProjects = expandedProjects,
+            otherServers = drawerOtherServers,
+            savedServers = allServers,
+            hiddenServerIDs = hiddenServerIDs,
         ),
         selectedSessionID = selectedSessionID,
         reducedMotion = reducedMotion,
@@ -275,6 +334,26 @@ fun HomeDrawer(
             openOptions = { showsListOptions = true },
             toggleSection = { store.send(HomeFeature.Action.SessionListSectionToggled(it)) },
             expandProject = { groupID -> expandedProjects = expandedProjects + groupID },
+            selectOnServer = { server, sessionID ->
+                val key = ServerSessionKey.encode(server.persistenceID, sessionID)
+                if (selection.isActive) {
+                    haptics.play(Haptic.selection)
+                    selection.toggle(key)
+                } else {
+                    val hidden = key in store.state.hiddenSessionKeys || key in store.state.sidebar.hiddenEntries
+                    if (hidden) store.send(HomeFeature.Action.Sidebar(SidebarAction.Unhide(key)))
+                    viewState.selectSessionOnServer(server, sessionID)
+                }
+            },
+            newSessionOnServer = { server, directory ->
+                if (server.persistenceID == store.state.server.persistenceID) {
+                    if (directory != null) viewState.startNewSessionInProject(directory) else viewState.startNewSessionFromDrawer()
+                } else {
+                    viewState.startNewSessionOnServer(server, directory)
+                }
+            },
+            retryOtherServer = { store.send(HomeFeature.Action.OtherServer(OtherServerAction.RetryServer(it))) },
+            editOtherServer = { store.send(HomeFeature.Action.Delegate(HomeFeature.DelegateAction.EditServerRequested(it))) },
         )
     }
 
@@ -408,7 +487,14 @@ fun HomeDrawer(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DrawerNewSessionButton(enabled = !disconnected, onClick = viewState::startNewSessionFromDrawer)
+                DrawerNewSessionControl(
+                    servers = allServers,
+                    currentServerID = serverID,
+                    statuses = serverStatuses,
+                    enabled = newSessionEnabled,
+                    onNewSession = viewState::startNewSessionFromDrawer,
+                    onNewSessionOnServer = { server -> viewState.startNewSessionOnServer(server, directory = null) },
+                )
                 Spacer(Modifier.weight(1f))
                 DrawerFooterTrailing(store, disconnected, reducedMotion, onOpenSettings = viewState::openSettings)
             }
@@ -437,6 +523,11 @@ fun HomeDrawer(
             onShowsCountChange = { store.send(HomeFeature.Action.SessionListShowsCountChanged(it)) },
             onSidebar = { store.send(HomeFeature.Action.Sidebar(it)) },
             onDismiss = { showsListOptions = false },
+            servers = allServers,
+            currentServerID = serverID,
+            hiddenServerIDs = hiddenServerIDs,
+            serverStatuses = serverStatuses,
+            onServerShownChange = { id, on -> store.send(HomeFeature.Action.SessionListServerShownChanged(id, on)) },
         )
     }
 }
@@ -511,6 +602,62 @@ fun HomeRenamePrompt(store: StoreOf<HomeFeature.State, HomeFeature.Action>) {
         },
         modifier = Modifier.testTag("drawer-rename-prompt"),
     )
+}
+
+/**
+ * New Session with more than one saved server: the button opens a menu to pick which server the
+ * session starts on. With one server it starts directly.
+ */
+@Composable
+private fun DrawerNewSessionControl(
+    servers: List<OpenCodeServer>,
+    currentServerID: String,
+    statuses: Map<String, OtherServerConnectionStatus>,
+    enabled: Boolean,
+    onNewSession: () -> Unit,
+    onNewSessionOnServer: (OpenCodeServer) -> Unit,
+) {
+    if (servers.size <= 1) {
+        DrawerNewSessionButton(enabled = enabled, onClick = onNewSession)
+    } else {
+        var expanded by remember { mutableStateOf(false) }
+        val selectedText = stringResource(R.string.drawer_row_selected)
+        Box {
+            DrawerNewSessionButton(enabled = enabled, onClick = { expanded = true })
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                for (server in servers) {
+                    val status = statuses[server.persistenceID]
+                    val unavailable = status == OtherServerConnectionStatus.Offline || status == OtherServerConnectionStatus.SignInFailed
+                    val isCurrent = server.persistenceID == currentServerID
+                    val subtitle = when (status) {
+                        OtherServerConnectionStatus.Offline -> stringResource(R.string.drawer_server_offline)
+                        OtherServerConnectionStatus.SignInFailed -> stringResource(R.string.drawer_server_sign_in_failed)
+                        OtherServerConnectionStatus.Connecting -> stringResource(R.string.drawer_server_connecting_state)
+                        else -> null
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(server.friendlyName(among = servers), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                                if (subtitle != null) {
+                                    Text(subtitle, style = OpenCodeTextStyles.footnote, color = OpenCodeTheme.colors.secondaryText)
+                                }
+                            }
+                        },
+                        leadingIcon = {
+                            if (isCurrent) OpenCodeIcon(SFSymbol.Checkmark, contentDescription = null) else Spacer(Modifier.size(24.dp))
+                        },
+                        enabled = !unavailable,
+                        onClick = {
+                            expanded = false
+                            if (isCurrent) onNewSession() else onNewSessionOnServer(server)
+                        },
+                        modifier = Modifier.semantics { if (isCurrent) stateDescription = selectedText },
+                    )
+                }
+            }
+        }
+    }
 }
 
 /**

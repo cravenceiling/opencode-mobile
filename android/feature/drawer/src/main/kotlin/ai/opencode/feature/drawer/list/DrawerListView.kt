@@ -14,20 +14,20 @@ import ai.opencode.feature.drawer.InboxSidebarRow
 import ai.opencode.feature.drawer.SidebarAction
 import ai.opencode.feature.drawer.SidebarHideTarget
 import ai.opencode.feature.drawer.SidebarPrompt
+import ai.opencode.feature.drawer.OtherServerAction
 import ai.opencode.feature.drawer.SessionPagesAction
 import ai.opencode.feature.drawer.icons.OpenCodeProjectLookup
-import ai.opencode.feature.drawer.isPinned
 import ai.opencode.feature.drawer.motion.DrawerPanRegions
 import ai.opencode.feature.drawer.motion.DrawerMotionTunables
 import ai.opencode.feature.drawer.motion.DrawerShortcutMotion
 import ai.opencode.feature.drawer.motion.DrawerTimeReveal
 import ai.opencode.feature.drawer.motion.drawerPanList
-import ai.opencode.feature.drawer.drawerSessions
 import ai.opencode.feature.drawer.style.DrawerEmptyPinDropZone
 import ai.opencode.feature.drawer.style.DrawerHeaderScrollState
 import ai.opencode.feature.drawer.style.DrawerSectionHeaderKind
 import ai.opencode.feature.drawer.style.DrawerTunables
-import ai.opencode.feature.drawer.visibleSessions
+import ai.opencode.server.OpenCodeServer
+import ai.opencode.server.model.OpenCodeProject
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -100,6 +100,14 @@ class DrawerListActions(
     val toggleSection: (sectionID: String) -> Unit = {},
     /** Session List Options: expands a capped project group in place. */
     val expandProject: (groupID: String) -> Unit = {},
+    /** Multi-server: opens a session on another saved server. */
+    val selectOnServer: (server: OpenCodeServer, sessionID: String) -> Unit = { _, _ -> },
+    /** Multi-server: starts a new session draft on another saved server. */
+    val newSessionOnServer: (server: OpenCodeServer, directory: String?) -> Unit = { _, _ -> },
+    /** Multi-server: retries an offline or sign-in-failed server. */
+    val retryOtherServer: (serverID: String) -> Unit = {},
+    /** Multi-server: edits a saved server's address or credentials. */
+    val editOtherServer: (server: OpenCodeServer) -> Unit = {},
 )
 
 @Stable
@@ -211,14 +219,16 @@ fun DrawerListView(
                 minuteTick.longValue
                 val state = homeState.value
                 val now = Instant.now()
-                val projects = OpenCodeProjectLookup(state.projects)
+                val lookups = HashMap<List<OpenCodeProject>, OpenCodeProjectLookup>()
                 DrawerListModel.build(
                     state = state,
                     inputs = currentInputs.value,
                     liftedID = liftedID.value,
                     now = now,
                     timestamp = { date, at -> InboxSidebarRow.age(date, at) },
-                    project = { session, _ -> projects.resolved(session) },
+                    project = { session, serverProjects ->
+                        lookups.getOrPut(serverProjects) { OpenCodeProjectLookup(serverProjects) }.resolved(session)
+                    },
                 )
             }
         }
@@ -329,20 +339,22 @@ fun DrawerListView(
         onDispose { pinDrag.detach(host) }
     }
 
-    fun beginPinDrag(id: String, fingerY: Float) {
-        val state = store.state
-        val sessions = state.drawerSessions
-        val unpinnedOrder = state.visibleSessions
-            .filter { it.id == id || !state.isPinned(it.id) }
-            .sortedByDescending { it.updatedAt }
-            .map { it.id }
+    fun beginPinDrag(rowKey: String, fingerY: Float) {
+        val pinnedIDs = model.sections[DrawerListSection.pinned].orEmpty()
+            .mapNotNull { (it as? DrawerListItem.Session)?.id }
+        val recentIDs = model.sections[DrawerListSection.recents].orEmpty()
+            .mapNotNull { (it as? DrawerListItem.Session)?.id }
+        val unpinnedOrder = model.rows.values
+            .filter { it.rowKey == rowKey || !it.isPinnedSection }
+            .sortedByDescending { it.session.updatedAt }
+            .map { it.rowKey }
         pinDrag.beginDrag(
-            sessionID = id,
-            isPinnedSection = state.isPinned(id),
-            pinnedIDs = sessions.pinned.map { it.id },
-            recentIDs = sessions.recents.map { it.id },
-            unpinnedRecentsIndex = unpinnedOrder.indexOf(id).coerceAtLeast(0),
-            showsShortcuts = state.search.isEmpty() && (model.shortcuts.showsCatchUp || model.shortcuts.showsWhatsNew),
+            sessionID = rowKey,
+            isPinnedSection = rowKey in pinnedIDs,
+            pinnedIDs = pinnedIDs,
+            recentIDs = recentIDs,
+            unpinnedRecentsIndex = unpinnedOrder.indexOf(rowKey).coerceAtLeast(0),
+            showsShortcuts = model.search.isEmpty() && (model.shortcuts.showsCatchUp || model.shortcuts.showsWhatsNew),
             reducedMotion = currentInputs.value.reducedMotion,
             fingerY = fingerY,
             onZoneCrossed = { store.send(HomeFeature.Action.DrawerPinZoneCrossed(it)) },
@@ -502,12 +514,42 @@ fun DrawerListView(
                             reducedMotion = current.reducedMotion,
                             increasedContrast = current.increasedContrast,
                             onToggle = { currentActions.toggleSection(group.sectionID) },
-                            onNewSession = { currentActions.newSessionInProject(group.project.directory) },
+                            onNewSession = {
+                                if (group.server.persistenceID == store.state.server.persistenceID) {
+                                    currentActions.newSessionInProject(group.project.directory)
+                                } else {
+                                    currentActions.newSessionOnServer(group.server, group.project.directory)
+                                }
+                            },
                             menu = hideAllItems(group.server.persistenceID, group.sectionID, group.hideableIDs, sidebar),
                             modifier = Modifier.graphicsLayer {
                                 translationY = pinDrag.translation(pinKey) * density.density
                                 alpha = pinDrag.alpha(pinKey)
                             },
+                        )
+                    }
+                    is DrawerListItem.ServerHeader -> current.servers[item.serverID]?.let { group ->
+                        val pinKey = DrawerPinDrag.ItemKey.Other(item.key)
+                        DrawerListServerHeaderCell(
+                            group = group,
+                            reducedMotion = current.reducedMotion,
+                            increasedContrast = current.increasedContrast,
+                            onToggle = { currentActions.toggleSection(group.sectionID) },
+                            onNewSession = { currentActions.newSessionOnServer(group.server, null) },
+                            onRetry = { currentActions.retryOtherServer(group.server.persistenceID) },
+                            onEdit = { currentActions.editOtherServer(group.server) },
+                            menu = hideAllItems(group.server.persistenceID, group.sectionID, group.hideableIDs, sidebar),
+                            modifier = Modifier.graphicsLayer {
+                                translationY = pinDrag.translation(pinKey) * density.density
+                                alpha = pinDrag.alpha(pinKey)
+                            },
+                        )
+                    }
+                    is DrawerListItem.ServerIssue -> current.serverIssues[item.serverID]?.let { issue ->
+                        DrawerServerIssueRow(
+                            issue = issue,
+                            onRetry = { currentActions.retryOtherServer(issue.server.persistenceID) },
+                            onEdit = { currentActions.editOtherServer(issue.server) },
                         )
                     }
                     is DrawerListItem.ShowMore -> {
@@ -525,7 +567,7 @@ fun DrawerListView(
                     }
                     is DrawerListItem.Session -> {
                         val row = current.rows[item.id] ?: return@itemsIndexed
-                        val rowActions = remember(row.session.id, row.unread, row.isPinnedSection, row.archived) {
+                        val rowActions = remember(row.rowKey, row.unread, row.isPinnedSection, row.archived) {
                             rowActions(row, store, pinDrag, liftedID, listState, { currentActions }, ::beginPinDrag)
                         }
                         val cell: @Composable (Modifier) -> Unit = { sized ->
@@ -575,20 +617,27 @@ private fun rowActions(
     beginPinDrag: (String, Float) -> Unit,
 ): DrawerListRowActions {
     val id = row.session.id
+    val rowKey = row.rowKey
     val unread = row.unread
     val archived = row.archived
+    val isOther = row.server.persistenceID != store.state.server.persistenceID
+    val targetServerID = if (isOther) row.server.persistenceID else null
     val sidebar = { action: SidebarAction -> store.send(HomeFeature.Action.Sidebar(action)) }
     val inbox = { action: InboxSidebarFeature.Action -> store.send(HomeFeature.Action.InboxSidebar(action)) }
     val listArchived = { if (archived) inbox(InboxSidebarFeature.Action.ArchivedRowTapped(id)) }
     return DrawerListRowActions(
         select = {
-            listArchived()
-            actions().select(id)
+            if (isOther) {
+                actions().selectOnServer(row.server, id)
+            } else {
+                listArchived()
+                actions().select(id)
+            }
         },
-        pressed = { store.send(HomeFeature.Action.DrawerRowPressed(id)) },
-        held = { actions().held(id) },
+        pressed = { if (!isOther) store.send(HomeFeature.Action.DrawerRowPressed(id)) },
+        held = { actions().held(rowKey) },
         isListMoving = { listState.isScrollInProgress },
-        beginDrag = { y -> beginPinDrag(id, y) },
+        beginDrag = { y -> beginPinDrag(rowKey, y) },
         moveDrag = { y, time -> pinDrag.updateDrag(y, time) },
         endDrag = { x, y, cancelled ->
             if (cancelled) {
@@ -599,24 +648,35 @@ private fun rowActions(
             // A drag that never began (no list to move) leaves no lift behind.
             if (pinDrag.draggingID == null) liftedID.value = null
         },
-        dismantled = { if (pinDrag.activeSessionID == id) pinDrag.cancelDrag() },
+        dismantled = { if (pinDrag.activeSessionID == rowKey) pinDrag.cancelDrag() },
         lifted = { liftedID.value = it },
-        togglePin = { store.send(HomeFeature.Action.TogglePin(id)) },
-        rename = { store.send(HomeFeature.Action.RenameSessionTapped(id)) },
-        toggleRead = { store.send(if (unread) HomeFeature.Action.MarkRead(id) else HomeFeature.Action.MarkUnread(id)) },
-        toggleMute = { store.send(HomeFeature.Action.ToggleMute(id)) },
-        toggleHidden = { store.send(HomeFeature.Action.ToggleHidden(id)) },
-        delete = {
-            listArchived()
-            store.send(HomeFeature.Action.DeleteSessionTapped(id))
+        togglePin = { store.send(HomeFeature.Action.TogglePin(id, serverID = targetServerID)) },
+        rename = { store.send(HomeFeature.Action.RenameSessionTapped(id, serverID = targetServerID)) },
+        toggleRead = {
+            store.send(
+                if (unread) HomeFeature.Action.MarkRead(id, serverID = targetServerID)
+                else HomeFeature.Action.MarkUnread(id, serverID = targetServerID),
+            )
         },
-        movePinUp = { store.send(HomeFeature.Action.MovePinUp(id)) },
-        movePinDown = { store.send(HomeFeature.Action.MovePinDown(id)) },
-        hide = { sidebar(SidebarAction.ShowPrompt(SidebarPrompt.Hide(SidebarHideTarget.Sessions(listOf(id))))) },
-        moveToSection = { sidebar(SidebarAction.ShowPrompt(SidebarPrompt.PickSection(listOf(id)))) },
-        moveUp = { sidebar(SidebarAction.MoveManualSession(id, -1)) },
-        moveDown = { sidebar(SidebarAction.MoveManualSession(id, 1)) },
-        unarchive = { inbox(InboxSidebarFeature.Action.UnarchiveTapped(id, row.session.title)) },
+        toggleMute = { store.send(HomeFeature.Action.ToggleMute(id, serverID = targetServerID)) },
+        toggleHidden = { store.send(HomeFeature.Action.ToggleHidden(id, serverID = targetServerID)) },
+        delete = {
+            if (!isOther) listArchived()
+            store.send(HomeFeature.Action.DeleteSessionTapped(id, serverID = targetServerID))
+        },
+        movePinUp = { store.send(HomeFeature.Action.MovePinUp(id, serverID = targetServerID)) },
+        movePinDown = { store.send(HomeFeature.Action.MovePinDown(id, serverID = targetServerID)) },
+        hide = { sidebar(SidebarAction.ShowPrompt(SidebarPrompt.Hide(SidebarHideTarget.Sessions(listOf(rowKey))))) },
+        moveToSection = { sidebar(SidebarAction.ShowPrompt(SidebarPrompt.PickSection(listOf(rowKey)))) },
+        moveUp = { sidebar(SidebarAction.MoveManualSession(rowKey, -1)) },
+        moveDown = { sidebar(SidebarAction.MoveManualSession(rowKey, 1)) },
+        unarchive = {
+            if (isOther) {
+                store.send(HomeFeature.Action.OtherServer(OtherServerAction.UnarchiveTapped(row.server.persistenceID, id, row.session.title)))
+            } else {
+                inbox(InboxSidebarFeature.Action.UnarchiveTapped(id, row.session.title))
+            }
+        },
     )
 }
 
@@ -670,6 +730,8 @@ private fun contentType(item: DrawerListItem): Int = when (item) {
     DrawerListItem.Footer -> 7
     is DrawerListItem.ProjectHeader -> 8
     is DrawerListItem.ShowMore -> 9
+    is DrawerListItem.ServerHeader -> 10
+    is DrawerListItem.ServerIssue -> 11
 }
 
 /** What the list showed of its pins, to tell a Pin, Unpin or Move outside a drag. */
@@ -694,7 +756,8 @@ private fun pinDragKey(key: Any): DrawerPinDrag.ItemKey? {
         text.startsWith("session-") -> DrawerPinDrag.ItemKey.Row(text.removePrefix("session-"))
         text == DrawerListItem.Header(DrawerSectionHeaderKind.Pinned).key -> DrawerPinDrag.ItemKey.PinnedHeader
         text == DrawerListItem.Header(DrawerSectionHeaderKind.Recent).key -> DrawerPinDrag.ItemKey.RecentsHeader
-        text.startsWith("header-") || text.startsWith("project-") || text.startsWith("show-more-") ->
+        text.startsWith("header-") || text.startsWith("project-") || text.startsWith("show-more-") ||
+            text.startsWith("server-header-") || text.startsWith("server-issue-") ->
             DrawerPinDrag.ItemKey.Other(text)
         else -> null
     }

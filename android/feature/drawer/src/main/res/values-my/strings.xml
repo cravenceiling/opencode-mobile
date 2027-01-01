@@ -206,4 +206,8 @@
     <string name="drawer_sidebar_hide_forever">အမြဲတမ်း</string>
     <string name="drawer_sidebar_move_up">အပေါ်သို့ ရွှေ့ရန်</string>
     <string name="drawer_sidebar_move_down">အောက်သို့ ရွှေ့ရန်</string>
+    <string name="drawer_section_servers">ဆာဗာများ</string>
+    <string name="drawer_list_options_servers">ဆာဗာများ</string>
+    <string name="drawer_new_session_on_server">%1$s တွင် ဆက်ရှင်အသစ်</string>
+    <string name="drawer_choose_server">ဆာဗာ ရွေးချယ်ပါ</string>
 </resources>

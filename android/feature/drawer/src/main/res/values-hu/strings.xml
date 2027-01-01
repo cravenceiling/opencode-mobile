@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Végleg</string>
     <string name="drawer_sidebar_move_up">Mozgatás fel</string>
     <string name="drawer_sidebar_move_down">Mozgatás le</string>
+    <string name="drawer_section_servers">Szerverek</string>
+    <string name="drawer_list_options_servers">Szerverek</string>
+    <string name="drawer_new_session_on_server">Új munkamenet itt: %1$s</string>
+    <string name="drawer_choose_server">Szerver kiválasztása</string>
 </resources>

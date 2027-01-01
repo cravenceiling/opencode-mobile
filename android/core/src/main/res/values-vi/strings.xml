@@ -70,4 +70,5 @@
     <string name="core_this_device_name_tablet">máy tính bảng</string>
     <string name="core_this_device_casual_name_phone">điện thoại</string>
     <string name="core_this_device_casual_name_tablet">máy tính bảng</string>
+    <string name="core_session_list_grouping_server_title">Máy chủ</string>
 </resources>

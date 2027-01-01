@@ -228,4 +228,8 @@
     <string name="drawer_sidebar_hide_forever">Per sempre</string>
     <string name="drawer_sidebar_move_up">Mou amunt</string>
     <string name="drawer_sidebar_move_down">Mou avall</string>
+    <string name="drawer_section_servers">Servidors</string>
+    <string name="drawer_list_options_servers">Servidors</string>
+    <string name="drawer_new_session_on_server">Nova sessió a %1$s</string>
+    <string name="drawer_choose_server">Tria un servidor</string>
 </resources>

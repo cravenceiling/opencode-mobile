@@ -13,6 +13,7 @@ import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.core.ui.SFSymbol
 import ai.opencode.feature.drawer.HomeConnectionFeature
 import ai.opencode.feature.drawer.HomeFeature
+import ai.opencode.feature.drawer.OtherServerConnectionStatus
 import ai.opencode.feature.drawer.R
 import ai.opencode.feature.drawer.ServerMenuStatus
 import ai.opencode.feature.drawer.ServerReachability
@@ -88,6 +89,7 @@ fun ServerFlowTitle(
     credentialsRejected: Boolean = false,
     switchingTo: OpenCodeServer? = null,
     reachability: Map<String, ServerReachability> = emptyMap(),
+    otherServerStatuses: Map<String, OtherServerConnectionStatus> = emptyMap(),
 ) {
     val shown = switchingTo ?: current
     // A switch speaks for itself: the server it left has nothing to offer.
@@ -124,6 +126,7 @@ fun ServerFlowTitle(
                         for (server in servers) {
                             val isShown = server.persistenceID == shown.persistenceID
                             val serverStatus = ServerMenuStatus.of(server, current, status, credentialsRejected, switchingTo, reachability)
+                                ?: otherServerStatuses[server.persistenceID]?.menuStatus
                             DropdownMenuItem(
                                 text = {
                                     Column {
@@ -206,6 +209,7 @@ fun ServerFlowTitle(
     val switchingTo by store.observe { it.switchingTo }
     val credentialsRejected by store.observe { it.credentialsRejected }
     val reachability by store.observe { it.serverReachability }
+    val otherServers by store.observe { it.otherServers }
     val saved by remember { shared(ServerSharedKeys.savedServers).flow }.collectAsState()
     ServerFlowTitle(
         current = current,
@@ -219,8 +223,17 @@ fun ServerFlowTitle(
         credentialsRejected = credentialsRejected,
         switchingTo = switchingTo,
         reachability = reachability,
+        otherServerStatuses = otherServers.mapValues { (_, state) -> state.status },
     )
 }
+
+private val OtherServerConnectionStatus.menuStatus: ServerMenuStatus
+    get() = when (this) {
+        OtherServerConnectionStatus.Connected -> ServerMenuStatus.connected
+        OtherServerConnectionStatus.Connecting -> ServerMenuStatus.connecting
+        OtherServerConnectionStatus.Offline -> ServerMenuStatus.unreachable
+        OtherServerConnectionStatus.SignInFailed -> ServerMenuStatus.signInFailed
+    }
 
 private val chevronSize = 18.dp
 private val chevronGap = 6.dp

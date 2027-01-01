@@ -90,6 +90,7 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
         val serverSwitchNote: ServerSwitchNote? = null,
         /** Server Flow: servers last given up on, by persistence ID. */
         val serverReachability: Map<String, ServerReachability> = emptyMap(),
+        val otherServers: Map<String, OtherServerState> = emptyMap(),
         val projects: List<OpenCodeProject> = emptyList(),
         val sessions: List<OpenCodeSession> = emptyList(),
         val activeSessionIDs: Set<String> = emptySet(),
@@ -179,9 +180,11 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
         /** New sessions whose first message only this phone has, listed above Recents. */
         val unsentDrafts: List<UnsentDraft> = emptyList(),
         val pendingDeletion: OpenCodeSession? = null,
+        val pendingDeletionServer: OpenCodeServer? = null,
         val deletionError: DrawerFailure? = null,
         /** The session the drawer's Rename prompt is renaming, and the title typed so far. */
         val pendingRename: OpenCodeSession? = null,
+        val pendingRenameServer: OpenCodeServer? = null,
         val renameDraft: String = "",
         val recentlyDeletedIDs: Set<String> = emptySet(),
         /**
@@ -648,6 +651,10 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
     sealed interface DelegateAction {
         /** Connects to another saved server. */
         data class ServerSwitchTapped(val server: OpenCodeServer) : DelegateAction
+        /** Opens a session on another saved server once connected. */
+        data class SessionOnServerTapped(val server: OpenCodeServer, val sessionID: String) : DelegateAction
+        /** Starts a new session draft on another saved server once connected. */
+        data class NewSessionOnServerTapped(val server: OpenCodeServer, val directory: String? = null) : DelegateAction
         /** Renames a saved server in place, without reconnecting (Home also takes the name). */
         data class ServerRenamed(val server: OpenCodeServer, val name: String) : DelegateAction
         /** Opens a saved server's address, credentials and headers for editing. */
@@ -720,37 +727,39 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
         data class SessionTapped(val sessionID: String) : Action
         /** The unsent outbox changed: the list's unsent sessions are read again. */
         data object UnsentDraftsChanged : Action
-        data class TogglePin(val sessionID: String) : Action
+        data class OtherServer(val action: OtherServerAction) : Action
+        data class TogglePin(val sessionID: String, val serverID: String? = null) : Action
         data class SessionListGroupingChanged(val grouping: SessionListGrouping) : Action
         data class SessionListShowsTimeChanged(val on: Boolean) : Action
         data class SessionListShowsProjectChanged(val on: Boolean) : Action
         data class SessionListShowsCountChanged(val on: Boolean) : Action
         data class SessionListSectionToggled(val sectionID: String) : Action
+        data class SessionListServerShownChanged(val serverID: String, val on: Boolean) : Action
         /** Session List Options: + on a project's header. */
         data class NewSessionInProjectTapped(val directory: String) : Action
-        data class ToggleMute(val sessionID: String) : Action
-        data class ToggleHidden(val sessionID: String) : Action
+        data class ToggleMute(val sessionID: String, val serverID: String? = null) : Action
+        data class ToggleHidden(val sessionID: String, val serverID: String? = null) : Action
         /** The session menu's Open at Launch. */
         data class ToggleOpenAtLaunch(val sessionID: String) : Action
-        data class MovePinUp(val sessionID: String) : Action
-        data class MovePinDown(val sessionID: String) : Action
+        data class MovePinUp(val sessionID: String, val serverID: String? = null) : Action
+        data class MovePinDown(val sessionID: String, val serverID: String? = null) : Action
         data class DrawerPinZoneCrossed(val entered: Boolean) : Action
         data object DrawerPinSlotChanged : Action
         data class DrawerRowDropReleased(val sessionID: String, val pinnedIndex: Int?) : Action
         data class DrawerRowDropped(val sessionID: String, val pinnedIndex: Int?) : Action
-        data class DeleteSessionTapped(val sessionID: String) : Action
+        data class DeleteSessionTapped(val sessionID: String, val serverID: String? = null) : Action
         data object DeleteSessionCancelled : Action
         data object DeleteSessionConfirmed : Action
         data class DeleteSessionResponse(val sessionID: String, val backup: DeletionBackup, val error: OpenCodeClientError?) : Action
         data object ClearDeletionError : Action
-        data class RenameSessionTapped(val sessionID: String) : Action
+        data class RenameSessionTapped(val sessionID: String, val serverID: String? = null) : Action
         data class RenameDraftChanged(val draft: String) : Action
         data object RenameSessionCancelled : Action
         data object RenameSessionSubmitted : Action
         data class RenameSessionResponse(val sessionID: String, val title: String, val error: OpenCodeClientError?) : Action
-        data class MarkRead(val sessionID: String) : Action
+        data class MarkRead(val sessionID: String, val serverID: String? = null) : Action
         data class ViewAcknowledged(val sessionID: String, val idle: Long) : Action
-        data class MarkUnread(val sessionID: String) : Action
+        data class MarkUnread(val sessionID: String, val serverID: String? = null) : Action
         data class SnapshotRefreshed(val snapshot: OpenCodeHomeSnapshot) : Action
         data class DefaultDirectoryLoaded(val directory: String) : Action
         data class ActiveAncestryResolved(val parents: Map<String, String>) : Action
@@ -845,6 +854,19 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
         data object SessionSearch : CancelID
         data object OlderSessions : CancelID
         data object SidebarHideExpiry : CancelID
+        data class OtherServerEvents(val serverID: String) : CancelID
+        data class OtherServerRefresh(val serverID: String) : CancelID
+        data class OtherServerAttention(val serverID: String) : CancelID
+        data class OtherServerAncestry(val serverID: String) : CancelID
+        data class OtherServerSearch(val serverID: String) : CancelID
+        data class OtherServerArchived(val serverID: String) : CancelID
+        data class OtherServerArchivedSearch(val serverID: String) : CancelID
+        data class OtherServerSnapshotRetry(val serverID: String) : CancelID
+        data class OtherServerViewReceipt(val serverID: String, val sessionID: String) : CancelID
+        data class OtherServerArchive(val serverID: String, val sessionID: String) : CancelID
+        data class OtherServerUnarchive(val serverID: String, val sessionID: String) : CancelID
+        data class OtherServerDelete(val serverID: String, val sessionID: String) : CancelID
+        data class OtherServerRename(val serverID: String, val sessionID: String) : CancelID
     }
 
     /** The assembled body (`HomeFeatureComposition.kt`). */

@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">އަބަދަށް</string>
     <string name="drawer_sidebar_move_up">މައްޗަށް ޖައްސާ</string>
     <string name="drawer_sidebar_move_down">ތިރިއަށް ޖައްސާ</string>
+    <string name="drawer_section_servers">ސާވަރުތައް</string>
+    <string name="drawer_list_options_servers">ސާވަރުތައް</string>
+    <string name="drawer_new_session_on_server">%1$s ގައި އާ ސެޝަނެއް</string>
+    <string name="drawer_choose_server">ސާވަރު ޚިޔާރުކުރޭ</string>
 </resources>

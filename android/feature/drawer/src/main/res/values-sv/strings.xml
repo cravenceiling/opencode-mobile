@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">För alltid</string>
     <string name="drawer_sidebar_move_up">Flytta upp</string>
     <string name="drawer_sidebar_move_down">Flytta ner</string>
+    <string name="drawer_section_servers">Servrar</string>
+    <string name="drawer_list_options_servers">Servrar</string>
+    <string name="drawer_new_session_on_server">Ny session på %1$s</string>
+    <string name="drawer_choose_server">Välj server</string>
 </resources>

@@ -104,6 +104,7 @@ object SessionKeyboardShortcuts {
         for (item in model.items) {
             if (item !is DrawerListItem.Session) continue
             val row = model.rows[item.id] ?: continue
+            if (row.server.persistenceID != state.server.persistenceID) continue
             if (row.unsent != null || row.hidden) continue
             if (seen.add(row.session.id)) ordered += row.session
         }

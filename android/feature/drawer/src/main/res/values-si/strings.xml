@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">සදහටම</string>
     <string name="drawer_sidebar_move_up">ඉහළට ගෙන යන්න</string>
     <string name="drawer_sidebar_move_down">පහළට ගෙන යන්න</string>
+    <string name="drawer_section_servers">සේවාදායක</string>
+    <string name="drawer_list_options_servers">සේවාදායක</string>
+    <string name="drawer_new_session_on_server">%1$s හි නව සැසිය</string>
+    <string name="drawer_choose_server">සේවාදායකය තෝරන්න</string>
 </resources>

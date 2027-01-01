@@ -206,4 +206,8 @@
     <string name="drawer_sidebar_hide_forever">永久</string>
     <string name="drawer_sidebar_move_up">上移</string>
     <string name="drawer_sidebar_move_down">下移</string>
+    <string name="drawer_section_servers">服务器</string>
+    <string name="drawer_list_options_servers">服务器</string>
+    <string name="drawer_new_session_on_server">在 %1$s 上新建会话</string>
+    <string name="drawer_choose_server">选择服务器</string>
 </resources>

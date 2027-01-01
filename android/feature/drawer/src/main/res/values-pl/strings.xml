@@ -239,4 +239,8 @@
     <string name="drawer_sidebar_hide_forever">Na zawsze</string>
     <string name="drawer_sidebar_move_up">Przesuń w górę</string>
     <string name="drawer_sidebar_move_down">Przesuń w dół</string>
+    <string name="drawer_section_servers">Serwery</string>
+    <string name="drawer_list_options_servers">Serwery</string>
+    <string name="drawer_new_session_on_server">Nowa sesja na %1$s</string>
+    <string name="drawer_choose_server">Wybierz serwer</string>
 </resources>

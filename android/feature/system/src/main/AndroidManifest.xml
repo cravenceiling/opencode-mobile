@@ -71,7 +71,6 @@
             android:name=".share.ShareActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:label="OpenCode"
             android:taskAffinity=""
             android:theme="@style/Theme.OpenCode.ShareSheet"
             android:windowSoftInputMode="adjustResize|stateVisible">

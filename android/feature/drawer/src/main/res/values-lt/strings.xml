@@ -239,4 +239,8 @@
     <string name="drawer_sidebar_hide_forever">Visam laikui</string>
     <string name="drawer_sidebar_move_up">Perkelti aukštyn</string>
     <string name="drawer_sidebar_move_down">Perkelti žemyn</string>
+    <string name="drawer_section_servers">Serveriai</string>
+    <string name="drawer_list_options_servers">Serveriai</string>
+    <string name="drawer_new_session_on_server">Nauja sesija serveryje %1$s</string>
+    <string name="drawer_choose_server">Pasirinkti serverį</string>
 </resources>

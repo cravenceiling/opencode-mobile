@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Til frambúðar</string>
     <string name="drawer_sidebar_move_up">Færa upp</string>
     <string name="drawer_sidebar_move_down">Færa niður</string>
+    <string name="drawer_section_servers">Netþjónar</string>
+    <string name="drawer_list_options_servers">Netþjónar</string>
+    <string name="drawer_new_session_on_server">Ný lota á %1$s</string>
+    <string name="drawer_choose_server">Velja netþjón</string>
 </resources>

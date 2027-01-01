@@ -117,6 +117,8 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         val home: HomeFeature.State? = null,
         /** A tapped notification's session, opened once its server's home loads. */
         val pendingNotification: NotificationDestination? = null,
+        /** A new session asked for on another server, started once its home loads. */
+        val pendingNewSession: PendingNewSession? = null,
         val notificationError: String? = null,
         /** An intent, shortcut or link, waiting for its server's home to load. */
         val pendingSystemAction: SystemAction? = null,
@@ -145,6 +147,9 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         val cachedHomeSnapshots: Shared<Map<String, CachedHomeSnapshot>>,
         val lastViewedSessionIDs: Shared<Map<String, String>>,
     ) {
+        /** A new session for the server it names, with a project's directory when it named one. */
+        data class PendingNewSession(val serverKey: String, val directory: String? = null)
+
         sealed interface Connection {
             data object Idle : Connection
             /** Redeeming a one-time `opencode pair` link for a session token. */
@@ -827,12 +832,32 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
 
     private fun homeDelegate(state: State, action: HomeFeature.DelegateAction): Reduced<State, Action> = when (action) {
         is HomeFeature.DelegateAction.ServerSwitchTapped -> switchServer(action.server, state)
+        is HomeFeature.DelegateAction.SessionOnServerTapped -> {
+            val pending = NotificationDestination(serverKey = action.server.persistenceID, sessionID = action.sessionID)
+            switchServer(
+                action.server,
+                state.persistingCurrentHome().copy(pendingNotification = pending, pendingNewSession = null),
+                preservingPending = true,
+            )
+        }
+        is HomeFeature.DelegateAction.NewSessionOnServerTapped -> {
+            val next = state.persistingCurrentHome()
+            if (action.server.persistenceID == next.home?.server?.persistenceID) {
+                Reduced(next, Effect.send(Action.Home(newSessionAction(action.directory))))
+            } else {
+                val pending = State.PendingNewSession(serverKey = action.server.persistenceID, directory = action.directory)
+                switchServer(action.server, next.copy(pendingNewSession = pending, pendingNotification = null), preservingPending = true)
+            }
+        }
         is HomeFeature.DelegateAction.ServerRenamed -> Reduced(renameServer(action.server, action.name, state))
         is HomeFeature.DelegateAction.EditServerRequested -> Reduced(editServer(action.server, state))
         is HomeFeature.DelegateAction.ServerRemovalConfirmed -> serverDeleted(state, action.server)
         HomeFeature.DelegateAction.PairServerRequested -> Reduced(beginScanningPairingCode(state))
         HomeFeature.DelegateAction.AddServerRequested -> Reduced(openAddServerResonance(state))
     }
+
+    private fun newSessionAction(directory: String?): HomeFeature.Action =
+        if (directory != null) HomeFeature.Action.NewSessionInProjectTapped(directory) else HomeFeature.Action.NewSessionTapped
 
     // MARK: Notifications and system actions
 
@@ -956,6 +981,12 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         val home = home ?: return this
         if (home.sessions.any { it.id == session.id }) return this
         return copy(home = home.copy(sessions = listOf(session) + home.sessions))
+    }
+
+    /** Writes the open Home's snapshot to the cache now, so the server being left keeps its latest list. */
+    private fun State.persistingCurrentHome(): State {
+        val home = home ?: return this
+        return copy(home = home.persistingSnapshot(dependency(HomeSnapshotDate).now()))
     }
 
     private fun State.closingHomeCovers(): State {
@@ -1167,7 +1198,8 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
             homeLoadCount = if (next.resonance.isShowing) next.homeLoadCount + 1 else next.homeLoadCount,
         )
         // Anything the person asked for on the way in wins over the drawer.
-        val asked = next.pendingShares.isNotEmpty() || next.pendingSystemAction != null || next.pendingNotification != null
+        val asked = next.pendingShares.isNotEmpty() || next.pendingSystemAction != null ||
+            next.pendingNotification != null || next.pendingNewSession != null
         val delivered = deliverPendingShares(next)
         next = delivered.state
         val shares = delivered.effect
@@ -1180,6 +1212,11 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         }
         // The onboarding plays its own handshake when its Connected page shows.
         val landing = landPairing(pairing, server, asked, handshake = next.resonance.landing == ResonanceFeature.Landing.None)
+        val newSession = next.pendingNewSession
+        if (newSession != null && newSession.serverKey == server.persistenceID) {
+            next = next.copy(pendingNewSession = null)
+            system = Effect.merge(system, Effect.send(Action.Home(newSessionAction(newSession.directory))))
+        }
         val destination = next.pendingNotification
         if (destination != null && destination.serverKey == server.persistenceID) {
             return Reduced(next, Effect.merge(forgotten, shares, system, landing, loadNotificationSession(destination, server)))
@@ -1198,7 +1235,7 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         pairing: PairingArrival? = null,
     ): Reduced<State, Action> {
         var next = state
-        if (!preservingPending) next = next.copy(pendingNotification = null, pendingSystemAction = null)
+        if (!preservingPending) next = next.copy(pendingNotification = null, pendingSystemAction = null, pendingNewSession = null)
         val generation = next.connectionGeneration + 1
         val attempt = ConnectionAttempt(id = generation, server = next.server, pairing = pairing)
         next = next.copy(connection = State.Connection.Connecting, connectionGeneration = generation, connectionAttempt = attempt)

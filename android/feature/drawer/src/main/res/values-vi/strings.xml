@@ -206,4 +206,8 @@
     <string name="drawer_sidebar_hide_forever">Vĩnh viễn</string>
     <string name="drawer_sidebar_move_up">Di chuyển lên</string>
     <string name="drawer_sidebar_move_down">Di chuyển xuống</string>
+    <string name="drawer_section_servers">Máy chủ</string>
+    <string name="drawer_list_options_servers">Máy chủ</string>
+    <string name="drawer_new_session_on_server">Phiên mới trên %1$s</string>
+    <string name="drawer_choose_server">Chọn máy chủ</string>
 </resources>

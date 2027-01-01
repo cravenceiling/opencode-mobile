@@ -206,4 +206,8 @@
     <string name="drawer_sidebar_hide_forever">ជារៀងរហូត</string>
     <string name="drawer_sidebar_move_up">ផ្លាស់ទីឡើងលើ</string>
     <string name="drawer_sidebar_move_down">ផ្លាស់ទីចុះក្រោម</string>
+    <string name="drawer_section_servers">ម៉ាស៊ីនមេ</string>
+    <string name="drawer_list_options_servers">ម៉ាស៊ីនមេ</string>
+    <string name="drawer_new_session_on_server">វគ្គថ្មីនៅលើ %1$s</string>
+    <string name="drawer_choose_server">ជ្រើសរើសម៉ាស៊ីនមេ</string>
 </resources>

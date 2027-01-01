@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">सधैँका लागि</string>
     <string name="drawer_sidebar_move_up">माथि सार्नुहोस्</string>
     <string name="drawer_sidebar_move_down">तल सार्नुहोस्</string>
+    <string name="drawer_section_servers">सर्भरहरू</string>
+    <string name="drawer_list_options_servers">सर्भरहरू</string>
+    <string name="drawer_new_session_on_server">%1$s मा नयाँ सत्र</string>
+    <string name="drawer_choose_server">सर्भर छान्नुहोस्</string>
 </resources>

@@ -139,6 +139,7 @@ object SharedKeys {
     val sessionListShowsProject = SharedKey.appStorage("session-list-shows-project", false)
     val sessionListShowsCount = SharedKey.appStorage("session-list-shows-count", true)
     val sessionListCollapsedSections = SharedKey.appStorage<Set<String>>("session-list-collapsed-sections", emptySet())
+    val sessionListHiddenServerIDs = SharedKey.appStorage<Set<String>>("session-list-hidden-servers", emptySet())
 
     /** Settings › Sessions › Start In: where a new session that names no folder starts. */
     val newSessionStart = SharedKey.appStorage("new-session-start", NewSessionStart.DefaultDirectory)
@@ -163,6 +164,7 @@ enum class SessionListGrouping(@StringRes private val titleRes: Int) {
     @SerialName("none") None(R.string.core_session_list_grouping_none_title),
     @SerialName("status") Status(R.string.core_session_list_grouping_status_title),
     @SerialName("project") Project(R.string.core_session_list_grouping_project_title),
+    @SerialName("server") Server(R.string.core_session_list_grouping_server_title),
     ;
 
     val title: String get() = localized(titleRes)
