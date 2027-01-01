@@ -30,8 +30,10 @@ import ai.opencode.feature.system.notifications.SessionNotificationsClient
 import ai.opencode.feature.system.share.ShareInboxClient
 import ai.opencode.server.OpenCodeClient
 import ai.opencode.server.OpenCodeClientError
+import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.model.OpenCodeSession
 import ai.opencode.server.model.OpenCodeTranscriptItem
+import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -231,33 +233,60 @@ internal fun HomeFeature.reduceDrawer(state: State, action: Action): HomeReduced
         }
 
         is Action.TogglePin -> {
-            if (state.sessions.none { it.id == action.sessionID }) return Reduced(state)
+            val (targetServerID, sessionID) = state.targetSession(action.sessionID, action.serverID)
+            val key = ServerSessionKey.encode(targetServerID, sessionID)
+            val next = if (targetServerID != state.server.persistenceID) {
+                val adopted = state.adoptingOtherServerSearchResult(targetServerID, sessionID)
+                val other = adopted.otherServers[targetServerID] ?: return Reduced(state)
+                if (other.snapshot.sessions.none { it.id == sessionID }) return Reduced(state)
+                adopted
+            } else {
+                if (state.sessions.none { it.id == sessionID }) return Reduced(state)
+                state
+            }
             haptics.play(Haptic.selection)
-            val key = state.sessionKey(action.sessionID)
             return Reduced(
-                if (state.isPinned(action.sessionID)) state.updatingPinnedSessionKeys { keys -> keys.filterNot { it == key } }
-                else state.updatingPinnedSessionKeys { it + key },
+                if (key in next.pinnedSessionKeys) next.updatingPinnedSessionKeys { keys -> keys.filterNot { it == key } }
+                else next.updatingPinnedSessionKeys { it + key },
             )
         }
 
         is Action.ToggleMute -> {
-            if (state.sessions.none { it.id == action.sessionID }) return Reduced(state)
-            haptics.play(Haptic.selection)
-            val key = state.sessionKey(action.sessionID)
-            val s = if (state.isMuted(action.sessionID)) state.updatingMutedSessionKeys { it - key }
-            else state.updatingMutedSessionKeys { it + key }
+            val (targetServerID, sessionID) = state.targetSession(action.sessionID, action.serverID)
+            val key = ServerSessionKey.encode(targetServerID, sessionID)
             val sessionNotifications = dependency(SessionNotificationsClient)
+            if (targetServerID != state.server.persistenceID) {
+                val adopted = state.adoptingOtherServerSearchResult(targetServerID, sessionID)
+                val other = adopted.otherServers[targetServerID] ?: return Reduced(state)
+                if (other.snapshot.sessions.none { it.id == sessionID }) return Reduced(state)
+                haptics.play(Haptic.selection)
+                val s = if (key in adopted.mutedSessionKeys) adopted.updatingMutedSessionKeys { it - key }
+                else adopted.updatingMutedSessionKeys { it + key }
+                return Reduced(s, Effect.run { sessionNotifications.syncMuted(other.server) })
+            }
+            if (state.sessions.none { it.id == sessionID }) return Reduced(state)
+            haptics.play(Haptic.selection)
+            val s = if (key in state.mutedSessionKeys) state.updatingMutedSessionKeys { it - key }
+            else state.updatingMutedSessionKeys { it + key }
             val server = state.server
             // A muted card leaves the stack unless it is the one on screen.
             return Reduced(s.reconcilingCatchUp(), Effect.run { sessionNotifications.syncMuted(server) })
         }
 
         is Action.ToggleHidden -> {
-            if (state.sessions.none { it.id == action.sessionID }) return Reduced(state)
+            val (targetServerID, sessionID) = state.targetSession(action.sessionID, action.serverID)
+            val key = ServerSessionKey.encode(targetServerID, sessionID)
+            if (targetServerID != state.server.persistenceID) {
+                val other = state.otherServers[targetServerID] ?: return Reduced(state)
+                val listed = other.snapshot.sessions.any { it.id == sessionID } || other.searchMatches.any { it.id == sessionID }
+                if (!listed) return Reduced(state)
+            } else if (state.sessions.none { it.id == sessionID }) {
+                return Reduced(state)
+            }
             haptics.play(Haptic.selection)
-            val key = state.sessionKey(action.sessionID)
+            val hidden = key in state.hiddenSessionKeys || key in state.sidebar.hiddenEntries
             return Reduced(
-                if (state.isHidden(action.sessionID)) state.clearingHiddenSession(action.sessionID)
+                if (hidden) state.clearingHiddenSession(ServerSessionKey.encode(targetServerID, sessionID))
                 else state.updatingHiddenSessionKeys { it + key },
             )
         }
@@ -269,17 +298,19 @@ internal fun HomeFeature.reduceDrawer(state: State, action: Action): HomeReduced
         }
 
         is Action.MovePinUp -> {
-            val ids = state.pinnedSessions.map { it.id }
-            val index = ids.indexOf(action.sessionID)
+            val key = ServerSessionKey.encode(action.serverID ?: state.server.persistenceID, action.sessionID)
+            val keys = visiblePinnedKeys(state)
+            val index = keys.indexOf(key)
             if (index <= 0) return Reduced(state)
-            return movePin(state, action.sessionID, before = ids[index - 1])
+            return movePin(state, key, before = keys[index - 1])
         }
 
         is Action.MovePinDown -> {
-            val ids = state.pinnedSessions.map { it.id }
-            val index = ids.indexOf(action.sessionID)
-            if (index < 0 || index + 1 >= ids.size) return Reduced(state)
-            return movePin(state, action.sessionID, before = ids.getOrNull(index + 2))
+            val key = ServerSessionKey.encode(action.serverID ?: state.server.persistenceID, action.sessionID)
+            val keys = visiblePinnedKeys(state)
+            val index = keys.indexOf(key)
+            if (index < 0 || index + 1 >= keys.size) return Reduced(state)
+            return movePin(state, key, before = keys.getOrNull(index + 2))
         }
 
         is Action.DrawerPinZoneCrossed -> {
@@ -300,14 +331,28 @@ internal fun HomeFeature.reduceDrawer(state: State, action: Action): HomeReduced
         is Action.DrawerRowDropped -> return Reduced(dropPin(state, action.sessionID, action.pinnedIndex))
 
         is Action.DeleteSessionTapped -> {
-            val session = state.unsentDraft(action.sessionID)?.placeholderSession ?: state.sessions.firstOrNull { it.id == action.sessionID }
-            return Reduced(state.copy(pendingDeletion = session, deletionError = null))
+            val (targetServerID, sessionID) = state.targetSession(action.sessionID, action.serverID)
+            if (targetServerID != state.server.persistenceID) {
+                val other = state.otherServers[targetServerID] ?: return Reduced(state)
+                val session = other.snapshot.sessions.firstOrNull { it.id == sessionID }
+                    ?: other.searchMatches.firstOrNull { it.id == sessionID }
+                    ?: other.archived.firstOrNull { it.id == sessionID }
+                    ?: other.archivedSearchMatches.firstOrNull { it.id == sessionID }
+                    ?: return Reduced(state)
+                return Reduced(state.copy(pendingDeletion = session, pendingDeletionServer = other.server, deletionError = null))
+            }
+            val session = state.unsentDraft(sessionID)?.placeholderSession ?: state.sessions.firstOrNull { it.id == sessionID }
+            return Reduced(state.copy(pendingDeletion = session, pendingDeletionServer = null, deletionError = null))
         }
 
-        Action.DeleteSessionCancelled -> return Reduced(state.copy(pendingDeletion = null))
+        Action.DeleteSessionCancelled -> return Reduced(state.copy(pendingDeletion = null, pendingDeletionServer = null))
 
         Action.DeleteSessionConfirmed -> {
             val session = state.pendingDeletion ?: return Reduced(state)
+            val pendingServer = state.pendingDeletionServer
+            if (pendingServer != null && pendingServer.persistenceID != state.server.persistenceID) {
+                return deleteOtherServerSession(state, pendingServer, session)
+            }
             val unsent = state.unsentDraft(session.id)
             if (unsent != null) {
                 // Only this phone has it: its messages leave the outbox and the list.
@@ -317,14 +362,18 @@ internal fun HomeFeature.reduceDrawer(state: State, action: Action): HomeReduced
                 for (id in unsent.messageIDs) outbox.withdraw(id)
                 val persistence = dependency(ComposerPersistence)
                 persistence.settlePrompts(unsent.messageIDs)
-                var s = state.copy(pendingDeletion = null, unsentDrafts = persistence.unsentDrafts(state.server.persistenceID))
+                var s = state.copy(
+                    pendingDeletion = null,
+                    pendingDeletionServer = null,
+                    unsentDrafts = persistence.unsentDrafts(state.server.persistenceID),
+                )
                 val open = s.sessionDetail
                 if (open != null && open.session == null && open.outboxDraftID == unsent.draftID) s = s.openingDraft(reason = "you deleted it")
                 return Reduced(s)
             }
-            val hidden = hideSession(state, session) ?: return Reduced(state.copy(pendingDeletion = null))
+            val hidden = hideSession(state, session) ?: return Reduced(state.copy(pendingDeletion = null, pendingDeletionServer = null))
             var (s, backup) = hidden
-            s = s.copy(pendingDeletion = null, deletionError = null)
+            s = s.copy(pendingDeletion = null, pendingDeletionServer = null, deletionError = null)
             haptics.play(Haptic.confirm)
             val server = s.server
             val client = dependency(OpenCodeClient)
@@ -380,22 +429,56 @@ internal fun HomeFeature.reduceDrawer(state: State, action: Action): HomeReduced
         Action.ClearDeletionError -> return Reduced(state.copy(deletionError = null))
 
         is Action.RenameSessionTapped -> {
-            val session = state.sessions.firstOrNull { it.id == action.sessionID } ?: return Reduced(state)
-            return Reduced(state.copy(pendingRename = session, renameDraft = session.title, deletionError = null))
+            val (targetServerID, sessionID) = state.targetSession(action.sessionID, action.serverID)
+            if (targetServerID != state.server.persistenceID) {
+                val other = state.otherServers[targetServerID] ?: return Reduced(state)
+                val session = other.snapshot.sessions.firstOrNull { it.id == sessionID }
+                    ?: other.searchMatches.firstOrNull { it.id == sessionID }
+                    ?: other.archived.firstOrNull { it.id == sessionID }
+                    ?: other.archivedSearchMatches.firstOrNull { it.id == sessionID }
+                    ?: return Reduced(state)
+                return Reduced(
+                    state.copy(
+                        pendingRename = session,
+                        pendingRenameServer = other.server,
+                        renameDraft = session.title,
+                        deletionError = null,
+                    ),
+                )
+            }
+            val session = state.sessions.firstOrNull { it.id == sessionID } ?: return Reduced(state)
+            return Reduced(state.copy(pendingRename = session, pendingRenameServer = null, renameDraft = session.title, deletionError = null))
         }
 
         is Action.RenameDraftChanged -> return Reduced(state.copy(renameDraft = action.draft))
 
-        Action.RenameSessionCancelled -> return Reduced(state.copy(pendingRename = null))
+        Action.RenameSessionCancelled -> return Reduced(state.copy(pendingRename = null, pendingRenameServer = null))
 
         Action.RenameSessionSubmitted -> {
             val session = state.pendingRename ?: return Reduced(state)
-            val s = state.copy(pendingRename = null)
+            val targetServer = state.pendingRenameServer?.takeIf { it.persistenceID != state.server.persistenceID }
+            val s = state.copy(pendingRename = null, pendingRenameServer = null)
             val title = state.renameDraft.trim()
             if (title.isEmpty() || title == session.title.trim()) return Reduced(s)
             haptics.play(Haptic.tap)
-            val server = s.server
             val client = dependency(OpenCodeClient)
+            if (targetServer != null) {
+                return Reduced(
+                    s,
+                    Effect.run<Action> { send ->
+                        val error = try {
+                            client.renameSession(targetServer, session.id, title)
+                            null
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (failure: OpenCodeClientError) {
+                            failure
+                        }
+                        send(Action.OtherServer(OtherServerAction.RenameResponse(targetServer.persistenceID, session.id, title, error)))
+                    }.cancellable(HomeFeature.CancelID.OtherServerRename(targetServer.persistenceID, session.id), cancelInFlight = true),
+                )
+            }
+            val server = s.server
             return Reduced(
                 s,
                 Effect.run<Action> { send ->
@@ -428,16 +511,39 @@ internal fun HomeFeature.reduceDrawer(state: State, action: Action): HomeReduced
         }
 
         is Action.MarkRead -> {
-            val session = state.sessions.firstOrNull { it.id == action.sessionID } ?: return Reduced(state)
+            val (targetServerID, sessionID) = state.targetSession(action.sessionID, action.serverID)
+            if (targetServerID != state.server.persistenceID) {
+                val adopted = state.adoptingOtherServerSearchResult(targetServerID, sessionID)
+                val other = adopted.otherServers[targetServerID] ?: return Reduced(state)
+                val session = other.snapshot.sessions.firstOrNull { it.id == sessionID } ?: return Reduced(state)
+                haptics.play(Haptic.selection)
+                val now = dependency(DateClient).now()
+                return Reduced(
+                    adopted.markingOtherServerRead(targetServerID, session, now),
+                    acknowledgeOtherServerView(other.server, session),
+                )
+            }
+            val session = state.sessions.firstOrNull { it.id == sessionID } ?: return Reduced(state)
             haptics.play(Haptic.selection)
             return Reduced(state.markingReadLocally(session).clearingUnseenBaseline(session.id), acknowledgeView(session, state.server))
         }
 
         is Action.MarkUnread -> {
-            val session = state.sessions.firstOrNull { it.id == action.sessionID } ?: return Reduced(state)
+            val (targetServerID, sessionID) = state.targetSession(action.sessionID, action.serverID)
+            if (targetServerID != state.server.persistenceID) {
+                val adopted = state.adoptingOtherServerSearchResult(targetServerID, sessionID)
+                val other = adopted.otherServers[targetServerID] ?: return Reduced(state)
+                val session = other.snapshot.sessions.firstOrNull { it.id == sessionID } ?: return Reduced(state)
+                haptics.play(Haptic.selection)
+                return Reduced(
+                    adopted.markingOtherServerUnread(targetServerID, session),
+                    Effect.cancel(HomeFeature.CancelID.OtherServerViewReceipt(targetServerID, session.id)),
+                )
+            }
+            val session = state.sessions.firstOrNull { it.id == sessionID } ?: return Reduced(state)
             haptics.play(Haptic.selection)
             // A receipt still in flight would otherwise mark it read again.
-            return Reduced(state.markingUnreadLocally(session), Effect.cancel(HomeFeature.CancelID.ViewReceipt(action.sessionID)))
+            return Reduced(state.markingUnreadLocally(session), Effect.cancel(HomeFeature.CancelID.ViewReceipt(sessionID)))
         }
 
         is Action.PlaygroundSetSessionDetail -> return Reduced(state.copy(sessionDetail = action.detail))
@@ -656,49 +762,146 @@ private fun canCacheBackgroundTranscript(state: State, sessionID: String): Boole
         state.sessions.any { it.id == sessionID } &&
         sessionID !in state.recentlyDeletedIDs
 
-private fun insertingPinKey(state: State, key: String, before: String?): State = state.updatingPinnedSessionKeys { current ->
+/** The server and bare session ID an action names, whether by row key or by an explicit server. */
+private fun State.targetSession(sessionID: String, serverID: String?): Pair<String, String> =
+    when {
+        serverID != null -> serverID to sessionID
+        else -> ServerSessionKey.decode(sessionID) ?: (server.persistenceID to sessionID)
+    }
+
+private fun insertingPinKey(
+    state: State,
+    key: String,
+    before: String?,
+    visible: List<String> = visiblePinnedKeys(state),
+): State = state.updatingPinnedSessionKeys { current ->
     val keys = current.filterNot { it == key }.toMutableList()
     val targetIndex = before?.let(keys::indexOf) ?: -1
     if (targetIndex >= 0) {
         keys.add(targetIndex, key)
     } else {
-        // Server-scoped keys for other servers retain their relative order; this server's pin
-        // moves to the end of its visible sequence.
-        val last = keys.indexOfLast { it.startsWith("${state.server.persistenceID}|") }
+        // After the last pin the list shows, so pins from hidden or unlisted servers keep theirs.
+        val last = visible.lastOrNull { it != key }?.let(keys::indexOf) ?: -1
         keys.add(if (last >= 0) last + 1 else keys.size, key)
     }
     keys
 }
 
-internal fun movePin(state: State, id: String, before: String?): HomeReduced {
-    val key = state.sessionKey(id)
+internal fun movePin(state: State, key: String, before: String?): HomeReduced {
     if (key !in state.pinnedSessionKeys) return Reduced(state)
-    val targetKey = before?.let(state::sessionKey)
-    if (targetKey == key) return Reduced(state)
-    val s = insertingPinKey(state, key, targetKey)
+    if (before == key) return Reduced(state)
+    val s = insertingPinKey(state, key, before)
     dependency(HapticsClient).play(Haptic.selection)
     return Reduced(s)
 }
 
-internal fun willChangePins(state: State, id: String, pinnedIndex: Int?): Boolean {
-    if (state.sessions.none { it.id == id }) return false
-    val wasPinned = state.isPinned(id)
+internal fun willChangePins(state: State, rowKey: String, pinnedIndex: Int?): Boolean {
+    val (server, session) = state.resolveRowKey(rowKey) ?: return false
+    val key = ServerSessionKey.encode(server.persistenceID, session.id)
+    val wasPinned = key in state.pinnedSessionKeys
     if (pinnedIndex == null) return wasPinned
     if (!wasPinned) return true
-    val pinned = state.pinnedSessions
-    val otherCount = pinned.size - 1
-    val clamped = minOf(maxOf(pinnedIndex, 0), maxOf(otherCount, 0))
-    return pinned.indexOfFirst { it.id == id } != clamped
+    val pinned = visiblePinnedKeys(state)
+    val others = pinned.filter { it != key }
+    val clamped = minOf(maxOf(pinnedIndex, 0), others.size)
+    return pinned.indexOf(key) != clamped
 }
 
-internal fun dropPin(state: State, id: String, pinnedIndex: Int?): State {
-    if (!willChangePins(state, id, pinnedIndex)) return state
-    val key = state.sessionKey(id)
+internal fun dropPin(state: State, rowKey: String, pinnedIndex: Int?): State {
+    if (!willChangePins(state, rowKey, pinnedIndex)) return state
+    val (server, session) = state.resolveRowKey(rowKey) ?: return state
+    val key = ServerSessionKey.encode(server.persistenceID, session.id)
     if (pinnedIndex == null) return state.updatingPinnedSessionKeys { keys -> keys.filterNot { it == key } }
-    val otherIDs = state.pinnedSessions.map { it.id }.filter { it != id }
-    val clamped = minOf(maxOf(pinnedIndex, 0), otherIDs.size)
-    val targetKey = if (clamped < otherIDs.size) state.sessionKey(otherIDs[clamped]) else null
-    return insertingPinKey(state, key, targetKey)
+    val visible = visiblePinnedKeys(state)
+    val others = visible.filter { it != key }
+    val clamped = minOf(maxOf(pinnedIndex, 0), others.size)
+    val targetKey = others.getOrNull(clamped)
+    return insertingPinKey(state, key, targetKey, visible)
+}
+
+/** Marks one of another server's sessions read on this phone and in its cached snapshot. */
+internal fun State.markingOtherServerRead(serverID: String, session: OpenCodeSession, now: Instant): State {
+    val key = ServerSessionKey.encode(serverID, session.id)
+    var s = updatingSessionReadDates { it + (key to maxOf(session.updatedAt, now)) }
+    if (key in s.manuallyUnreadSessionKeys) s = s.updatingManuallyUnreadSessionKeys { it - key }
+    s = s.updatingOtherServer(serverID) { other ->
+        val idle = session.idleMilliseconds ?: return@updatingOtherServer other
+        val viewed = maxOf(other.locallyViewedMilliseconds[session.id] ?: 0, idle)
+        val latest = maxOf(session.viewedMilliseconds ?: 0, idle)
+        other.copy(
+            snapshot = other.snapshot.copy(
+                sessions = other.snapshot.sessions.map { listed ->
+                    if (listed.id == session.id) listed.copy(viewedMilliseconds = latest) else listed
+                },
+            ),
+            locallyViewedMilliseconds = other.locallyViewedMilliseconds + (session.id to viewed),
+        )
+    }
+    return s.persistingOtherServerSnapshot(serverID)
+}
+
+/** Marks one of another server's sessions unread on this phone. */
+internal fun State.markingOtherServerUnread(serverID: String, session: OpenCodeSession): State {
+    val key = ServerSessionKey.encode(serverID, session.id)
+    var s = updatingSessionReadDates { it + (key to session.updatedAt.minusSeconds(1)) }
+    if (session.idleMilliseconds != null) s = s.updatingManuallyUnreadSessionKeys { it + key }
+    return s.updatingOtherServer(serverID) { other ->
+        if (session.id !in other.locallyViewedMilliseconds) other
+        else other.copy(locallyViewedMilliseconds = other.locallyViewedMilliseconds - session.id)
+    }
+}
+
+/** Takes another server's session off its list at once, and deletes it there. */
+private fun HomeFeature.deleteOtherServerSession(state: State, targetServer: OpenCodeServer, session: OpenCodeSession): HomeReduced {
+    val serverID = targetServer.persistenceID
+    val other = state.otherServers[serverID] ?: return Reduced(state.copy(pendingDeletion = null, pendingDeletionServer = null))
+    val backupIndex = other.snapshot.sessions.indexOfFirst { it.id == session.id }.coerceAtLeast(0)
+    val wasActive = session.id in other.snapshot.activeSessionIDs
+    val neededAttention = session.id in other.attentionSessionIDs
+    val waitedOnQuestion = session.id in other.questionSessionIDs
+    val haptics = dependency(HapticsClient)
+    val s = state.copy(pendingDeletion = null, pendingDeletionServer = null, deletionError = null)
+        .updatingOtherServer(serverID) { entry ->
+            entry.copy(
+                snapshot = entry.snapshot.copy(
+                    sessions = entry.snapshot.sessions.filterNot { it.id == session.id },
+                    activeSessionIDs = entry.snapshot.activeSessionIDs - session.id,
+                ),
+                attentionSessionIDs = entry.attentionSessionIDs - session.id,
+                questionSessionIDs = entry.questionSessionIDs - session.id,
+                runChangesDuringRefresh = entry.runChangesDuringRefresh - session.id,
+                searchMatches = entry.searchMatches.filterNot { it.id == session.id },
+                archived = entry.archived.filterNot { it.id == session.id },
+                archivedSearchMatches = entry.archivedSearchMatches.filterNot { it.id == session.id },
+                recentlyDeletedIDs = entry.recentlyDeletedIDs + session.id,
+            )
+        }
+    haptics.play(Haptic.confirm)
+    val client = dependency(OpenCodeClient)
+    val deletion = Effect.run<Action> { send ->
+        val error = try {
+            client.deleteSession(targetServer, session.id)
+            null
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: OpenCodeClientError) {
+            failure
+        }
+        send(
+            Action.OtherServer(
+                OtherServerAction.DeleteResponse(
+                    serverID = serverID,
+                    session = session,
+                    backupIndex = backupIndex,
+                    wasActive = wasActive,
+                    neededAttention = neededAttention,
+                    waitedOnQuestion = waitedOnQuestion,
+                    error = error,
+                ),
+            ),
+        )
+    }.cancellable(HomeFeature.CancelID.OtherServerDelete(serverID, session.id), cancelInFlight = true)
+    return Reduced(s, deletion)
 }
 
 /**

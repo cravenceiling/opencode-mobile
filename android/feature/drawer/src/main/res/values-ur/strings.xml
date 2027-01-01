@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">ہمیشہ کے لیے</string>
     <string name="drawer_sidebar_move_up">اوپر لے جائیں</string>
     <string name="drawer_sidebar_move_down">نیچے لے جائیں</string>
+    <string name="drawer_section_servers">سرورز</string>
+    <string name="drawer_list_options_servers">سرورز</string>
+    <string name="drawer_new_session_on_server">%1$s پر نیا سیشن</string>
+    <string name="drawer_choose_server">سرور منتخب کریں</string>
 </resources>

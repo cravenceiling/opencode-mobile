@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Përgjithmonë</string>
     <string name="drawer_sidebar_move_up">Zhvendos lart</string>
     <string name="drawer_sidebar_move_down">Zhvendos poshtë</string>
+    <string name="drawer_section_servers">Serverët</string>
+    <string name="drawer_list_options_servers">Serverët</string>
+    <string name="drawer_new_session_on_server">Sesion i ri në %1$s</string>
+    <string name="drawer_choose_server">Zgjidh serverin</string>
 </resources>

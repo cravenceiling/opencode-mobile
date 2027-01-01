@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="google_app_id" translatable="false">1:193487977904:android:2a11e95357642b92bfaa75</string>
-    <string name="gcm_defaultSenderId" translatable="false">193487977904</string>
-    <string name="google_api_key" translatable="false">AIzaSyDvIai3E9NJgiK6nSLRXxuQzawlyyudprM</string>
-    <string name="project_id" translatable="false">opencode-android-push</string>
-</resources>
+<!-- No Firebase configuration: the official opencode-android-push credentials are bound to
+     ai.opencode.mobilecode and fail FIS auth under this app ID. Firebase has no default app
+     without them, so push is unavailable and SessionNotifications.isAvailable is false. -->
+<resources />

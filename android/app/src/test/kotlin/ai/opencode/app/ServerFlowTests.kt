@@ -17,11 +17,14 @@ import ai.opencode.server.OpenCodeClient
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.ServerSharedKeys
+import ai.opencode.server.model.OpenCodeSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
@@ -210,5 +213,202 @@ class ServerFlowTests {
         store.receive(delegate(HomeFeature.DelegateAction.ServerSwitchTapped(studio)), update = { switching(it, attempt = 2) })
         store.receiveCase<AppFeature.Action.HealthResponse> { switchedBack(it, ServerSwitchNote.Reason.Unreachable) }
         store.finish()
+    }
+
+    // MARK: Sessions and new sessions on another server
+
+    @Test
+    fun tappingASessionOnAnotherServerSwitchesAndOpensIt() = runTest {
+        val target = OpenCodeSession(
+            id = "ses_target", serverTitle = "Target", projectID = "p", directory = "/project",
+            updatedAt = Instant.ofEpochSecond(10),
+        )
+        val destination = NotificationDestination(serverKey = studio.persistenceID, sessionID = target.id)
+        val gate = GatedHome()
+        val store = store(connectedState()) { base ->
+            gate.client(base).copy(
+                getSession = { server, sessionID ->
+                    assertEquals(studio, server)
+                    assertEquals(target.id, sessionID)
+                    target
+                },
+                transcript = { _, _, _ -> awaitCancellation() },
+            )
+        }
+        store.exhaustive = false
+
+        store.send(delegate(HomeFeature.DelegateAction.SessionOnServerTapped(studio, target.id))) {
+            it.copy(
+                pendingNotification = destination,
+                pendingNewSession = null,
+                returnServer = laptop,
+                home = it.home?.copy(switchingTo = studio),
+                connection = AppFeature.State.Connection.Connecting,
+            )
+        }
+        store.receiveCase<AppFeature.Action.HealthResponse>()
+        assertEquals(AppFeature.State.Connection.LoadingHome(studio), store.state.connection)
+
+        gate.yield(snapshot)
+        gate.finish()
+        store.receiveCase<AppFeature.Action.HomeResponse>()
+        assertEquals(studio, store.state.home?.server)
+        assertEquals(destination, store.state.pendingNotification)
+
+        store.receiveCase<AppFeature.Action.NotificationSessionLoaded>()
+        assertNull(store.state.pendingNotification)
+        assertNull(store.state.notificationError)
+        assertEquals(listOf(target), store.state.home?.sessions)
+
+        store.receive(AppFeature.Action.Home(HomeFeature.Action.SessionTapped(target.id)))
+        store.receive(AppFeature.Action.Home(HomeFeature.Action.SessionNavigationReady(target.id)))
+        assertEquals(target.id, store.state.home?.sessionDetail?.session?.id)
+        effects.skipInFlightEffects()
+    }
+
+    @Test
+    fun aSessionSwitchThatTimesOutDropsThePendingOpen() = runTest {
+        val destination = NotificationDestination(serverKey = studio.persistenceID, sessionID = "ses_target")
+        val clock = TestClock()
+        val store = store(connectedState(), clock = clock) { it.copy(health = { awaitCancellation() }) }
+        store.exhaustive = false
+
+        store.send(delegate(HomeFeature.DelegateAction.SessionOnServerTapped(studio, destination.sessionID))) {
+            it.copy(
+                pendingNotification = destination,
+                pendingNewSession = null,
+                returnServer = laptop,
+                home = it.home?.copy(switchingTo = studio),
+                connection = AppFeature.State.Connection.Connecting,
+            )
+        }
+        clock.advance(ServerFlowTunables.timeout.seconds)
+        store.receiveCase<AppFeature.Action.ServerSwitchTimedOut>()
+        assertNull(store.state.pendingNotification)
+        assertNull(store.state.pendingNewSession)
+        assertNull(store.state.home?.switchingTo)
+        assertEquals(laptop, store.state.home?.server)
+        assertEquals(AppFeature.State.Connection.Connected, store.state.connection)
+        effects.skipInFlightEffects()
+    }
+
+    @Test
+    fun aSessionSwitchThatFailsDropsThePendingOpen() = runTest {
+        val destination = NotificationDestination(serverKey = studio.persistenceID, sessionID = "ses_target")
+        val store = store(connectedState()) { it.copy(health = { throw OpenCodeClientError("Offline") }) }
+        store.exhaustive = false
+
+        store.send(delegate(HomeFeature.DelegateAction.SessionOnServerTapped(studio, destination.sessionID))) {
+            it.copy(
+                pendingNotification = destination,
+                pendingNewSession = null,
+                returnServer = laptop,
+                home = it.home?.copy(switchingTo = studio),
+                connection = AppFeature.State.Connection.Connecting,
+            )
+        }
+        store.receiveCase<AppFeature.Action.HealthResponse>()
+        assertNull(store.state.pendingNotification)
+        assertNull(store.state.pendingNewSession)
+        assertNull(store.state.home?.switchingTo)
+        assertEquals(laptop, store.state.home?.server)
+        assertEquals(AppFeature.State.Connection.Connected, store.state.connection)
+        effects.skipInFlightEffects()
+    }
+
+    @Test
+    fun aNewSessionOnTheServerInUseStartsItWithoutSwitching() = runTest {
+        val store = store(connectedState()) { it }
+        store.exhaustive = false
+
+        store.send(delegate(HomeFeature.DelegateAction.NewSessionOnServerTapped(laptop))) {
+            it.copy(pendingNewSession = null)
+        }
+        store.receive(AppFeature.Action.Home(HomeFeature.Action.NewSessionTapped))
+        assertEquals(laptop, store.state.home?.server)
+        assertNotNull(store.state.home?.sessionDetail)
+        assertNull(store.state.home?.sessionDetail?.session)
+        assertEquals(AppFeature.State.Connection.Connected, store.state.connection)
+        effects.skipInFlightEffects()
+    }
+
+    @Test
+    fun aNewSessionOnAnotherServerStartsItOnceThatServerLoads() = runTest {
+        for (directory in listOf<String?>(null, "/project")) {
+            val pending = AppFeature.State.PendingNewSession(serverKey = studio.persistenceID, directory = directory)
+            val started =
+                if (directory == null) HomeFeature.Action.NewSessionTapped else HomeFeature.Action.NewSessionInProjectTapped(directory)
+            val gate = GatedHome()
+            val store = store(connectedState()) { base -> gate.client(base) }
+            store.exhaustive = false
+
+            store.send(delegate(HomeFeature.DelegateAction.NewSessionOnServerTapped(studio, directory))) {
+                it.copy(
+                    pendingNewSession = pending,
+                    pendingNotification = null,
+                    returnServer = laptop,
+                    home = it.home?.copy(switchingTo = studio),
+                    connection = AppFeature.State.Connection.Connecting,
+                )
+            }
+            store.receiveCase<AppFeature.Action.HealthResponse>()
+            gate.yield(snapshot)
+            gate.finish()
+            store.receiveCase<AppFeature.Action.HomeResponse>()
+            assertNull("$directory", store.state.pendingNewSession)
+            assertEquals(studio, store.state.home?.server)
+
+            store.receive(AppFeature.Action.Home(started))
+            assertNotNull(store.state.home?.sessionDetail)
+            assertNull(store.state.home?.sessionDetail?.session)
+            effects.skipInFlightEffects()
+        }
+    }
+
+    @Test
+    fun aNewSessionSwitchThatTimesOutDropsIt() = runTest {
+        val pending = AppFeature.State.PendingNewSession(serverKey = studio.persistenceID, directory = "/project")
+        val clock = TestClock()
+        val store = store(connectedState(), clock = clock) { it.copy(health = { awaitCancellation() }) }
+        store.exhaustive = false
+
+        store.send(delegate(HomeFeature.DelegateAction.NewSessionOnServerTapped(studio, "/project"))) {
+            it.copy(
+                pendingNewSession = pending,
+                pendingNotification = null,
+                returnServer = laptop,
+                home = it.home?.copy(switchingTo = studio),
+                connection = AppFeature.State.Connection.Connecting,
+            )
+        }
+        clock.advance(ServerFlowTunables.timeout.seconds)
+        store.receiveCase<AppFeature.Action.ServerSwitchTimedOut>()
+        assertNull(store.state.pendingNewSession)
+        assertNull(store.state.home?.switchingTo)
+        assertEquals(laptop, store.state.home?.server)
+        effects.skipInFlightEffects()
+    }
+
+    @Test
+    fun aNewSessionSwitchThatFailsDropsIt() = runTest {
+        val pending = AppFeature.State.PendingNewSession(serverKey = studio.persistenceID, directory = null)
+        val store = store(connectedState()) { it.copy(health = { throw OpenCodeClientError("Offline") }) }
+        store.exhaustive = false
+
+        store.send(delegate(HomeFeature.DelegateAction.NewSessionOnServerTapped(studio, null))) {
+            it.copy(
+                pendingNewSession = pending,
+                pendingNotification = null,
+                returnServer = laptop,
+                home = it.home?.copy(switchingTo = studio),
+                connection = AppFeature.State.Connection.Connecting,
+            )
+        }
+        store.receiveCase<AppFeature.Action.HealthResponse>()
+        assertNull(store.state.pendingNewSession)
+        assertNull(store.state.home?.switchingTo)
+        assertEquals(laptop, store.state.home?.server)
+        assertEquals(AppFeature.State.Connection.Connected, store.state.connection)
+        effects.skipInFlightEffects()
     }
 }

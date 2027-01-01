@@ -228,4 +228,8 @@
     <string name="drawer_sidebar_hide_forever">Définitivement</string>
     <string name="drawer_sidebar_move_up">Déplacer vers le haut</string>
     <string name="drawer_sidebar_move_down">Déplacer vers le bas</string>
+    <string name="drawer_section_servers">Serveurs</string>
+    <string name="drawer_list_options_servers">Serveurs</string>
+    <string name="drawer_new_session_on_server">Nouvelle session sur %1$s</string>
+    <string name="drawer_choose_server">Choisir un serveur</string>
 </resources>

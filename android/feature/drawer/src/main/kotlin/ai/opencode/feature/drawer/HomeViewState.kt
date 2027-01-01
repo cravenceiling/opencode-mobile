@@ -10,6 +10,7 @@ import ai.opencode.feature.drawer.motion.DrawerSearchState
 import ai.opencode.feature.drawer.motion.DrawerShortcutMotion
 import ai.opencode.feature.drawer.motion.DrawerTimeReveal
 import ai.opencode.feature.drawer.style.DrawerHeaderScrollState
+import ai.opencode.server.OpenCodeServer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -135,6 +136,21 @@ class HomeViewState internal constructor(
         keyboardHold?.cardWillChange()
         closeSessionDrawer()
         store.send(HomeFeature.Action.NewSessionTapped)
+    }
+
+    /** A drawer row on another saved server. */
+    fun selectSessionOnServer(server: OpenCodeServer, sessionID: String) {
+        keyboardHold?.cardWillChange()
+        endSearch()
+        closeSessionDrawer()
+        store.send(HomeFeature.Action.Delegate(HomeFeature.DelegateAction.SessionOnServerTapped(server, sessionID)))
+    }
+
+    /** New Session aimed at a saved server, and at a folder there when one is given. */
+    fun startNewSessionOnServer(server: OpenCodeServer, directory: String? = null) {
+        keyboardHold?.cardWillChange()
+        closeSessionDrawer()
+        store.send(HomeFeature.Action.Delegate(HomeFeature.DelegateAction.NewSessionOnServerTapped(server, directory)))
     }
 
     /** + on a project's header in the drawer. */

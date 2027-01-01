@@ -19,6 +19,12 @@ import ai.opencode.server.OpenCodeServerEvent
 internal fun HomeFeature.core(state: State, action: Action): Reduced<State, Action> {
     val reduced = coreRoute(state, action)
     var s = reduced.state.absorbingSharedDrafts()
+    var effect = reduced.effect
+    if (action is Action.SessionDrawerArrived && action.isOpen) {
+        val others = syncOtherServers(s)
+        s = others.state
+        effect = Effect.merge(effect, others.effect)
+    }
     val persists = when (action) {
         is Action.SnapshotRefreshed, is Action.DefaultDirectoryLoaded, is Action.DeleteSessionConfirmed, is Action.DeleteSessionResponse,
         is Action.RenameSessionResponse,
@@ -37,7 +43,7 @@ internal fun HomeFeature.core(state: State, action: Action): Reduced<State, Acti
         else -> false
     }
     if (persists) s = s.persistingSnapshot(dependency(HomeSnapshotDate).now())
-    return Reduced(s, reduced.effect)
+    return Reduced(s, effect)
 }
 
 private fun HomeFeature.coreRoute(state: State, action: Action): Reduced<State, Action> = when (action) {
@@ -47,6 +53,7 @@ private fun HomeFeature.coreRoute(state: State, action: Action): Reduced<State, 
     // The scoped `InboxSidebarFeature` owns Archive and Unarchive; Home stamps a confirmed archive
     // and restores an unarchived one, refetching the list.
     is Action.InboxSidebar -> when (val inbox = action.action) {
+        InboxSidebarFeature.Action.ArchivedListRequested -> loadOtherServersArchived(state)
         is InboxSidebarFeature.Action.ArchiveResponse ->
             if (inbox.error == null) archiveConfirmed(state, inbox.sessionID) else Reduced(state)
         is InboxSidebarFeature.Action.ArchivedRowTapped -> Reduced(state.listingArchivedSession(inbox.sessionID))
@@ -87,6 +94,10 @@ private fun HomeFeature.coreRoute(state: State, action: Action): Reduced<State, 
     -> reduceConnection(state, action)
 
     is Action.ServerEvent -> reduceServerEvent(state, action.event)
+
+    is Action.OtherServer -> reduceOtherServer(state, action.action)
+
+    is Action.SessionListServerShownChanged -> setOtherServerShown(state, action.serverID, action.on)
 
     is Action.SessionPages -> reduceSessionPages(state, action.action)
 
@@ -217,11 +228,13 @@ private fun HomeFeature.coreRoute(state: State, action: Action): Reduced<State, 
         // Named here as well as in AppFeature (which persists it), so the publications watching this
         // reducer see the new name and republish.
         is HomeFeature.DelegateAction.ServerRenamed -> {
-            if (delegate.server.persistenceID != state.server.persistenceID) {
-                Reduced(state)
-            } else {
-                val trimmed = delegate.name.trim()
-                Reduced(state.withServer(state.server.copy(name = trimmed.ifEmpty { null })))
+            val trimmed = delegate.name.trim().ifEmpty { null }
+            when {
+                delegate.server.persistenceID == state.server.persistenceID ->
+                    Reduced(state.withServer(state.server.copy(name = trimmed)))
+                state.otherServers[delegate.server.persistenceID] != null ->
+                    Reduced(state.updatingOtherServer(delegate.server.persistenceID) { it.copy(server = it.server.copy(name = trimmed)) })
+                else -> Reduced(state)
             }
         }
         else -> Reduced(state)

@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Dauerhaft</string>
     <string name="drawer_sidebar_move_up">Nach oben verschieben</string>
     <string name="drawer_sidebar_move_down">Nach unten verschieben</string>
+    <string name="drawer_section_servers">Server</string>
+    <string name="drawer_list_options_servers">Server</string>
+    <string name="drawer_new_session_on_server">Neue Sitzung auf %1$s</string>
+    <string name="drawer_choose_server">Server wählen</string>
 </resources>

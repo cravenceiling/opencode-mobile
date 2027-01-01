@@ -206,4 +206,8 @@
     <string name="drawer_sidebar_hide_forever">Selamanya</string>
     <string name="drawer_sidebar_move_up">Pindahkan ke atas</string>
     <string name="drawer_sidebar_move_down">Pindahkan ke bawah</string>
+    <string name="drawer_section_servers">Server</string>
+    <string name="drawer_list_options_servers">Server</string>
+    <string name="drawer_new_session_on_server">Sesi baru di %1$s</string>
+    <string name="drawer_choose_server">Pilih server</string>
 </resources>

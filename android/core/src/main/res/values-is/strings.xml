@@ -71,4 +71,5 @@
     <string name="core_this_device_name_tablet">spjaldtölva</string>
     <string name="core_this_device_casual_name_phone">sími</string>
     <string name="core_this_device_casual_name_tablet">spjaldtölva</string>
+    <string name="core_session_list_grouping_server_title">Netþjónn</string>
 </resources>

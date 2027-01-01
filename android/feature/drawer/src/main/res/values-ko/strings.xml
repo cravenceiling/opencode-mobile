@@ -206,4 +206,8 @@
     <string name="drawer_sidebar_hide_forever">영구적으로</string>
     <string name="drawer_sidebar_move_up">위로 이동</string>
     <string name="drawer_sidebar_move_down">아래로 이동</string>
+    <string name="drawer_section_servers">서버</string>
+    <string name="drawer_list_options_servers">서버</string>
+    <string name="drawer_new_session_on_server">%1$s에서 새 세션</string>
+    <string name="drawer_choose_server">서버 선택</string>
 </resources>

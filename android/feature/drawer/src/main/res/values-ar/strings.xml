@@ -261,4 +261,8 @@
     <string name="drawer_sidebar_hide_forever">للأبد</string>
     <string name="drawer_sidebar_move_up">نقل لأعلى</string>
     <string name="drawer_sidebar_move_down">نقل لأسفل</string>
+    <string name="drawer_section_servers">الخوادم</string>
+    <string name="drawer_list_options_servers">الخوادم</string>
+    <string name="drawer_new_session_on_server">جلسة جديدة على %1$s</string>
+    <string name="drawer_choose_server">اختر خادمًا</string>
 </resources>

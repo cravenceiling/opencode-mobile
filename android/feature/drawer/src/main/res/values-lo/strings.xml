@@ -206,4 +206,8 @@
     <string name="drawer_sidebar_hide_forever">ຕະຫຼອດໄປ</string>
     <string name="drawer_sidebar_move_up">ຍ້າຍຂຶ້ນ</string>
     <string name="drawer_sidebar_move_down">ຍ້າຍລົງ</string>
+    <string name="drawer_section_servers">ເຊີບເວີ</string>
+    <string name="drawer_list_options_servers">ເຊີບເວີ</string>
+    <string name="drawer_new_session_on_server">ເຊດຊັນໃໝ່ໃນ %1$s</string>
+    <string name="drawer_choose_server">ເລືອກເຊີບເວີ</string>
 </resources>

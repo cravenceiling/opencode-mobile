@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">For alltid</string>
     <string name="drawer_sidebar_move_up">Flytt opp</string>
     <string name="drawer_sidebar_move_down">Flytt ned</string>
+    <string name="drawer_section_servers">Servere</string>
+    <string name="drawer_list_options_servers">Servere</string>
+    <string name="drawer_new_session_on_server">Ny økt på %1$s</string>
+    <string name="drawer_choose_server">Velg server</string>
 </resources>

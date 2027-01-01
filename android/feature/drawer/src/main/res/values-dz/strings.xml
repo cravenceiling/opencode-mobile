@@ -206,4 +206,8 @@
     <string name="drawer_sidebar_hide_forever">དུས་རྟག་ཏུ་</string>
     <string name="drawer_sidebar_move_up">ཡར་སྤོ་</string>
     <string name="drawer_sidebar_move_down">མར་སྤོ་</string>
+    <string name="drawer_section_servers">སར་བར་ཚུ</string>
+    <string name="drawer_list_options_servers">སར་བར་ཚུ</string>
+    <string name="drawer_new_session_on_server">%1$s ནང་ལཱ་ཡུན་གསརཔ</string>
+    <string name="drawer_choose_server">སར་བར་གདམ་ཁ་རྐྱབས</string>
 </resources>

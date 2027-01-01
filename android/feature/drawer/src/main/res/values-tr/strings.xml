@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Kalıcı olarak</string>
     <string name="drawer_sidebar_move_up">Yukarı taşı</string>
     <string name="drawer_sidebar_move_down">Aşağı taşı</string>
+    <string name="drawer_section_servers">Sunucular</string>
+    <string name="drawer_list_options_servers">Sunucular</string>
+    <string name="drawer_new_session_on_server">%1$s üzerinde yeni oturum</string>
+    <string name="drawer_choose_server">Sunucu seç</string>
 </resources>

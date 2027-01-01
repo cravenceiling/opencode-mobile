@@ -70,13 +70,20 @@ internal fun HomeFeature.reduceConnection(state: State, action: Action): HomeRed
         } else {
             refreshSnapshot(s)
         }
+        val others = syncOtherServers(load.state.copy(connection = load.state.connection.copy(isStreaming = true)))
+        val synced = if (others.state.otherServers == load.state.otherServers) {
+            load.state
+        } else {
+            load.state.copy(otherServers = others.state.otherServers)
+        }
         // The call's and the recording's ongoing-notification buttons.
         val voiceLiveActivity = dependency(VoiceLiveActivityClient)
         val dictationLiveActivity = dependency(DictationLiveActivityClient)
         Reduced(
-            load.state,
+            synced,
             Effect.merge(
                 load.effect,
+                others.effect,
                 Effect.run<Action> { send -> voiceLiveActivity.commands().collect { send(Action.VoiceCallCommandReceived(it)) } }
                     .cancellable(HomeFeature.CancelID.VoiceCallCommands, cancelInFlight = true),
                 Effect.run<Action> { send -> dictationLiveActivity.commands().collect { send(Action.DictationCommandReceived(it)) } }
@@ -109,7 +116,9 @@ internal fun HomeFeature.reduceConnection(state: State, action: Action): HomeRed
         val sessionID = state.sessionDetail?.session?.id
         val synced = if (sessionID != null) state.syncingSeenItemsFromOpenDetail(sessionID) else state
         val s = synced.appLeft(dependency(AppAwayDate).now())
-        Reduced(s, waitToSettleSessionActivity(s))
+        val stopped = stopOtherServersForBackground(s)
+        val next = if (stopped.state.otherServers == s.otherServers) s else s.copy(otherServers = stopped.state.otherServers)
+        Reduced(next, Effect.merge(waitToSettleSessionActivity(s), stopped.effect))
     }
 
     is Action.ServerConnected -> {
@@ -167,12 +176,16 @@ internal fun HomeFeature.reduceConnection(state: State, action: Action): HomeRed
 
     Action.LastKnownActivityExpired -> Reduced(state.copy(runningJobs = state.runningJobs.cleared()), Effect.cancel(HomeFeature.CancelID.RunningJobs))
 
-    Action.NetworkRerouted ->
-        if (!state.isStreaming || state.credentialsRejected || state.connection.isInBackground) {
+    Action.NetworkRerouted -> {
+        val base = if (!state.isStreaming || state.credentialsRejected || state.connection.isInBackground) {
             Reduced(state)
         } else {
             resyncSnapshot(state)
         }
+        val others = rerouteOtherServers(base.state)
+        val synced = if (others.state.otherServers == base.state.otherServers) base.state else base.state.copy(otherServers = others.state.otherServers)
+        Reduced(synced, Effect.merge(base.effect, others.effect))
+    }
 
     Action.RetryConnectionTapped ->
         if (state.credentialsRejected) Reduced(state) else resyncSnapshot(state)
@@ -184,7 +197,11 @@ internal fun HomeFeature.reduceConnection(state: State, action: Action): HomeRed
         val s = state.returnedToApp(dependency(AppAwayDate).now())
         // Decided on the connection's state before it settles this action.
         val silence = dependency(ServerLinkClient).streamSilence(s.server.persistenceID)
-        if (!s.connection.resyncsWhenActive(silence)) Reduced(s, removeStaleNotifications(s)) else resyncSnapshot(s)
+        val base = if (!s.connection.resyncsWhenActive(silence)) Reduced(s, removeStaleNotifications(s)) else resyncSnapshot(s)
+        val active = base.state.copy(connection = base.state.connection.copy(isInBackground = false))
+        val others = syncOtherServers(active, forceRefresh = true)
+        val synced = if (others.state.otherServers == base.state.otherServers) base.state else base.state.copy(otherServers = others.state.otherServers)
+        Reduced(synced, Effect.merge(base.effect, others.effect))
     }
 
     Action.RetryConnectionBlocked, Action.ReconnectingGraceElapsed, is Action.OfflineGraceElapsed -> Reduced(state)

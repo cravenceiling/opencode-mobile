@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">ለዘላለም</string>
     <string name="drawer_sidebar_move_up">ወደ ላይ ውሰድ</string>
     <string name="drawer_sidebar_move_down">ወደ ታች ውሰድ</string>
+    <string name="drawer_section_servers">ሰርቨሮች</string>
+    <string name="drawer_list_options_servers">ሰርቨሮች</string>
+    <string name="drawer_new_session_on_server">በ%1$s ላይ አዲስ ክፍለ ጊዜ</string>
+    <string name="drawer_choose_server">ሰርቨር ይምረጡ</string>
 </resources>

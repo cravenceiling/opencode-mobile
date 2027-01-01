@@ -239,4 +239,8 @@
     <string name="drawer_sidebar_hide_forever">Za vedno</string>
     <string name="drawer_sidebar_move_up">Premakni gor</string>
     <string name="drawer_sidebar_move_down">Premakni dol</string>
+    <string name="drawer_section_servers">Strežniki</string>
+    <string name="drawer_list_options_servers">Strežniki</string>
+    <string name="drawer_new_session_on_server">Nova seja na %1$s</string>
+    <string name="drawer_choose_server">Izberi strežnik</string>
 </resources>

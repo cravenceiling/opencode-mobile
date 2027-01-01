@@ -228,4 +228,8 @@
     <string name="drawer_sidebar_hide_forever">Permanent</string>
     <string name="drawer_sidebar_move_up">Mută în sus</string>
     <string name="drawer_sidebar_move_down">Mută în jos</string>
+    <string name="drawer_section_servers">Servere</string>
+    <string name="drawer_list_options_servers">Servere</string>
+    <string name="drawer_new_session_on_server">Sesiune nouă pe %1$s</string>
+    <string name="drawer_choose_server">Alege serverul</string>
 </resources>

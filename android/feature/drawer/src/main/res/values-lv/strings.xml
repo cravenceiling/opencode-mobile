@@ -228,4 +228,8 @@
     <string name="drawer_sidebar_hide_forever">Uz visiem laikiem</string>
     <string name="drawer_sidebar_move_up">Pārvietot augšup</string>
     <string name="drawer_sidebar_move_down">Pārvietot lejup</string>
+    <string name="drawer_section_servers">Serveri</string>
+    <string name="drawer_list_options_servers">Serveri</string>
+    <string name="drawer_new_session_on_server">Jauna sesija serverī %1$s</string>
+    <string name="drawer_choose_server">Izvēlēties serveri</string>
 </resources>

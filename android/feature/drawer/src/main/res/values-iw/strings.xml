@@ -228,4 +228,8 @@
     <string name="drawer_sidebar_hide_forever">לתמיד</string>
     <string name="drawer_sidebar_move_up">העברה למעלה</string>
     <string name="drawer_sidebar_move_down">העברה למטה</string>
+    <string name="drawer_section_servers">שרתים</string>
+    <string name="drawer_list_options_servers">שרתים</string>
+    <string name="drawer_new_session_on_server">הפעלה חדשה ב-%1$s</string>
+    <string name="drawer_choose_server">בחירת שרת</string>
 </resources>

@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Voor altijd</string>
     <string name="drawer_sidebar_move_up">Omhoog verplaatsen</string>
     <string name="drawer_sidebar_move_down">Omlaag verplaatsen</string>
+    <string name="drawer_section_servers">Servers</string>
+    <string name="drawer_list_options_servers">Servers</string>
+    <string name="drawer_new_session_on_server">Nieuwe sessie op %1$s</string>
+    <string name="drawer_choose_server">Kies server</string>
 </resources>

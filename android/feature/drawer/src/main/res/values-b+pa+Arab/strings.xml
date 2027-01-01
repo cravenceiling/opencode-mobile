@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">ہمیشہ لئی</string>
     <string name="drawer_sidebar_move_up">اتے کرو</string>
     <string name="drawer_sidebar_move_down">ہیٹھاں کرو</string>
+    <string name="drawer_section_servers">سرورز</string>
+    <string name="drawer_list_options_servers">سرورز</string>
+    <string name="drawer_new_session_on_server">%1$s تے نواں سیشن</string>
+    <string name="drawer_choose_server">سرور چنو</string>
 </resources>

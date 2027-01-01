@@ -239,4 +239,8 @@
     <string name="drawer_sidebar_hide_forever">Navždy</string>
     <string name="drawer_sidebar_move_up">Posunúť nahor</string>
     <string name="drawer_sidebar_move_down">Posunúť nadol</string>
+    <string name="drawer_section_servers">Servery</string>
+    <string name="drawer_list_options_servers">Servery</string>
+    <string name="drawer_new_session_on_server">Nová relácia na %1$s</string>
+    <string name="drawer_choose_server">Vybrať server</string>
 </resources>

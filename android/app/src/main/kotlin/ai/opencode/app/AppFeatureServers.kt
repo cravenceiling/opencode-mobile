@@ -5,6 +5,8 @@ import ai.opencode.core.dependencies.dependency
 import ai.opencode.core.haptics.Haptic
 import ai.opencode.core.haptics.HapticsClient
 import ai.opencode.core.store.Effect
+import ai.opencode.core.sharing.SharedKeys
+import ai.opencode.core.sharing.shared
 import ai.opencode.core.store.Reduced
 import ai.opencode.feature.system.SessionDirectory
 import ai.opencode.feature.composer.ComposerPersistence
@@ -102,7 +104,7 @@ internal fun cancelConnection(
     state: AppFeature.State,
     connection: AppFeature.State.Connection = AppFeature.State.Connection.Picking,
 ): Reduced<AppFeature.State, AppFeature.Action> = Reduced(
-    state.copy(connection = connection, connectionAttempt = null, pendingNotification = null, pendingSystemAction = null),
+    state.copy(connection = connection, connectionAttempt = null, pendingNotification = null, pendingSystemAction = null, pendingNewSession = null),
     Effect.cancel(
         listOf(
             AppFeature.CancelID.Health, AppFeature.CancelID.Home, AppFeature.CancelID.Notification,
@@ -142,6 +144,8 @@ internal fun serverDeleted(state: AppFeature.State, server: OpenCodeServer): Red
  * longer saved.
  */
 internal fun forgetIdentity(persistenceID: String, state: AppFeature.State): Reduced<AppFeature.State, AppFeature.Action> {
+    val hiddenServers = shared(SharedKeys.sessionListHiddenServerIDs)
+    if (persistenceID in hiddenServers.value) hiddenServers.update { it - persistenceID }
     dependency(ComposerPersistence).removeServer(persistenceID)
     val transcripts = ServerSharedKeys.cachedTranscriptSnapshots()
     if (transcripts.value.entries.any { it.serverID == persistenceID }) transcripts.update { it.removeEntries(persistenceID) }

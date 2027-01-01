@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Həmişəlik</string>
     <string name="drawer_sidebar_move_up">Yuxarı köçür</string>
     <string name="drawer_sidebar_move_down">Aşağı köçür</string>
+    <string name="drawer_section_servers">Serverlər</string>
+    <string name="drawer_list_options_servers">Serverlər</string>
+    <string name="drawer_new_session_on_server">%1$s üzərində yeni sessiya</string>
+    <string name="drawer_choose_server">Server seçin</string>
 </resources>

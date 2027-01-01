@@ -7,7 +7,9 @@ import ai.opencode.core.store.Effect
 import ai.opencode.core.store.Reduced
 import ai.opencode.core.store.cancellable
 import ai.opencode.feature.drawer.HomeFeature
+import ai.opencode.feature.drawer.HomeSnapshotDate
 import ai.opencode.feature.drawer.ServerSwitchNote
+import ai.opencode.feature.drawer.persistingSnapshot
 import ai.opencode.feature.session.ServerFlowTunables
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
@@ -23,7 +25,8 @@ internal fun AppFeature.switchServer(
     preservingPending: Boolean = false,
 ): Reduced<AppFeature.State, AppFeature.Action> {
     val home = state.home ?: return Reduced(state)
-    var next = state.copy(home = home.copy(serverSwitchNote = null))
+    // The server being left keeps its freshest sessions in the cache the new Home reads back.
+    var next = state.copy(home = home.copy(serverSwitchNote = null).persistingSnapshot(dependency(HomeSnapshotDate).now()))
     // Picking the server in use while another connects turns back.
     if (home.server.persistenceID == server.persistenceID) {
         return if (home.switchingTo == null) Reduced(next) else switchBack(next, reason = null)
@@ -76,6 +79,7 @@ internal fun switchBack(state: AppFeature.State, reason: ServerSwitchNote.Reason
         connection = AppFeature.State.Connection.Connected,
         returnServer = null,
         pendingNotification = state.pendingNotification?.takeIf { it.serverKey != target.persistenceID },
+        pendingNewSession = state.pendingNewSession?.takeIf { it.serverKey != target.persistenceID },
     ).load(home.server)
     // The target's health check remembered it as the server to reopen.
     if (next.savedServer.value?.persistenceID != home.server.persistenceID) next.savedServer.set(home.server)

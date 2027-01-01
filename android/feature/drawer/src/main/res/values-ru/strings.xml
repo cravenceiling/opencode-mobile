@@ -239,4 +239,8 @@
     <string name="drawer_sidebar_hide_forever">Навсегда</string>
     <string name="drawer_sidebar_move_up">Переместить выше</string>
     <string name="drawer_sidebar_move_down">Переместить ниже</string>
+    <string name="drawer_section_servers">Серверы</string>
+    <string name="drawer_list_options_servers">Серверы</string>
+    <string name="drawer_new_session_on_server">Новая сессия на %1$s</string>
+    <string name="drawer_choose_server">Выбрать сервер</string>
 </resources>

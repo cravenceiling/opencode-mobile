@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Hemişelik</string>
     <string name="drawer_sidebar_move_up">Ýokary süýşür</string>
     <string name="drawer_sidebar_move_down">Aşak süýşür</string>
+    <string name="drawer_section_servers">Serwerler</string>
+    <string name="drawer_list_options_servers">Serwerler</string>
+    <string name="drawer_new_session_on_server">%1$s serwerinde täze sessiýa</string>
+    <string name="drawer_choose_server">Serwer saýlaň</string>
 </resources>

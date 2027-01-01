@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">हमेशा के लिए</string>
     <string name="drawer_sidebar_move_up">ऊपर ले जाएं</string>
     <string name="drawer_sidebar_move_down">नीचे ले जाएं</string>
+    <string name="drawer_section_servers">सर्वर</string>
+    <string name="drawer_list_options_servers">सर्वर</string>
+    <string name="drawer_new_session_on_server">%1$s पर नया सेशन</string>
+    <string name="drawer_choose_server">सर्वर चुनें</string>
 </resources>

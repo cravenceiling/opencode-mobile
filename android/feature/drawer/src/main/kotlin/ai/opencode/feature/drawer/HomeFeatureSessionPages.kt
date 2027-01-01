@@ -187,6 +187,18 @@ internal fun HomeFeature.reduceSessionPages(state: State, action: SessionPagesAc
 
 /** The drawer's search text changed: after a pause, ask the server. */
 internal fun HomeFeature.sessionSearchChanged(state: State): HomeReduced {
+    val reduced = sessionSearchChangedLocal(state)
+    val others = searchOtherServers(reduced.state, state.search)
+    val archivedOthers = searchOtherServersArchived(others.state, state.search)
+    val synced = if (archivedOthers.state.otherServers == reduced.state.otherServers) {
+        reduced.state
+    } else {
+        reduced.state.copy(otherServers = archivedOthers.state.otherServers)
+    }
+    return Reduced(synced, Effect.merge(reduced.effect, others.effect, archivedOthers.effect))
+}
+
+private fun HomeFeature.sessionSearchChangedLocal(state: State): HomeReduced {
     val query = state.search.trim()
     val pages = state.sessionPages
     if (query.isEmpty()) {

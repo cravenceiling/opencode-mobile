@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">برای همیشه</string>
     <string name="drawer_sidebar_move_up">انتقال به بالا</string>
     <string name="drawer_sidebar_move_down">انتقال به پایین</string>
+    <string name="drawer_section_servers">سرورها</string>
+    <string name="drawer_list_options_servers">سرورها</string>
+    <string name="drawer_new_session_on_server">نشست جدید در %1$s</string>
+    <string name="drawer_choose_server">انتخاب سرور</string>
 </resources>

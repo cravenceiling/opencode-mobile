@@ -217,4 +217,8 @@
     <string name="drawer_sidebar_hide_forever">Jäädavalt</string>
     <string name="drawer_sidebar_move_up">Nihuta üles</string>
     <string name="drawer_sidebar_move_down">Nihuta alla</string>
+    <string name="drawer_section_servers">Serverid</string>
+    <string name="drawer_list_options_servers">Serverid</string>
+    <string name="drawer_new_session_on_server">Uus seanss serveris %1$s</string>
+    <string name="drawer_choose_server">Vali server</string>
 </resources>

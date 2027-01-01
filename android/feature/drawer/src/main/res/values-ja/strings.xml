@@ -206,4 +206,8 @@
     <string name="drawer_sidebar_hide_forever">無期限</string>
     <string name="drawer_sidebar_move_up">上に移動</string>
     <string name="drawer_sidebar_move_down">下に移動</string>
+    <string name="drawer_section_servers">サーバー</string>
+    <string name="drawer_list_options_servers">サーバー</string>
+    <string name="drawer_new_session_on_server">%1$sで新しいセッション</string>
+    <string name="drawer_choose_server">サーバーを選択</string>
 </resources>

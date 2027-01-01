@@ -14,6 +14,9 @@ import ai.opencode.core.motion.MotionRole
 
 import ai.opencode.core.ui.AccessibilityFocusRequest
 import ai.opencode.core.ui.OpenCodeIcon
+import ai.opencode.core.ui.OpenCodeRadius
+import ai.opencode.core.ui.OpenCodeSurfaces
+import ai.opencode.core.ui.openCodeHairline
 import ai.opencode.core.ui.OpenCodeTextStyles
 import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.core.ui.RollingNumber
@@ -21,6 +24,9 @@ import ai.opencode.core.ui.RollingNumberAlignment
 import ai.opencode.core.ui.SFSymbol
 import ai.opencode.core.ui.accessibilityFocusRequest
 import ai.opencode.feature.drawer.DrawerListFooter
+import ai.opencode.feature.drawer.DrawerServerGroup
+import ai.opencode.feature.drawer.DrawerServerIssue
+import ai.opencode.feature.drawer.OtherServerConnectionStatus
 import ai.opencode.feature.drawer.R
 import ai.opencode.feature.drawer.catchup.DrawerCatchUpFinishedLabel
 import ai.opencode.feature.drawer.motion.DrawerMotionTunables
@@ -48,6 +54,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -307,6 +314,7 @@ private fun drawerSectionTitle(kind: DrawerSectionHeaderKind): String = when (ki
     DrawerSectionHeaderKind.Unread -> stringResource(R.string.drawer_section_unread)
     DrawerSectionHeaderKind.Running -> stringResource(R.string.drawer_section_running)
     DrawerSectionHeaderKind.Projects -> stringResource(R.string.drawer_section_projects)
+    DrawerSectionHeaderKind.Servers -> stringResource(R.string.drawer_section_servers)
     DrawerSectionHeaderKind.Hidden -> stringResource(R.string.drawer_row_hidden_state)
     DrawerSectionHeaderKind.Archived -> stringResource(R.string.drawer_archived)
 }
@@ -533,7 +541,7 @@ fun DrawerListProjectHeaderCell(
     val showMark = group.collapsed && group.hiddenMark != null
     val foldState = foldedStateDescription(group.collapsed, group.hiddenCount, group.showsCount, group.hiddenMark)
     val endPadding = DrawerMetrics.rowEdge - 3.dp
-    val label = group.project.name
+    val label = if (group.serverLabel != null) "${group.project.name} · ${group.serverLabel}" else group.project.name
     Row(
         modifier
             .fillMaxWidth()
@@ -571,7 +579,7 @@ fun DrawerListProjectHeaderCell(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = group.project.name,
+                        text = label,
                         style = OpenCodeTextStyles.footnote.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                         color = colors.secondaryText,
                         maxLines = 1,
@@ -599,6 +607,185 @@ fun DrawerListProjectHeaderCell(
                 style = OpenCodeIconButtonStyle.Standard,
                 iconSize = 18.dp,
             )
+        }
+    }
+}
+
+/** Session List Options: a foldable server header with its rack icon, status, count/mark and action. */
+@Composable
+fun DrawerListServerHeaderCell(
+    group: DrawerServerGroup,
+    reducedMotion: Boolean,
+    increasedContrast: Boolean,
+    onToggle: () -> Unit,
+    onNewSession: () -> Unit,
+    onRetry: () -> Unit,
+    onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
+    menu: List<DrawerRowMenuItem> = emptyList(),
+) {
+    val colors = OpenCodeTheme.colors
+    val density = LocalDensity.current
+    val tileSide = DrawerListProjectTile.side(DrawerTunables.projectIconSize, density.fontScale)
+    val showBadge = group.collapsed && group.showsCount && group.hiddenCount > 0
+    val showMark = group.collapsed && group.hiddenMark != null
+    val foldState = foldedStateDescription(group.collapsed, group.hiddenCount, group.showsCount, group.hiddenMark)
+    val endPadding = DrawerMetrics.rowEdge - 3.dp
+    val status = group.status
+    val statusText = when (status) {
+        OtherServerConnectionStatus.Offline -> stringResource(R.string.drawer_server_offline)
+        OtherServerConnectionStatus.SignInFailed -> stringResource(R.string.drawer_server_sign_in_failed)
+        OtherServerConnectionStatus.Connecting -> stringResource(R.string.drawer_server_connecting_state)
+        else -> null
+    }
+    val statusColor = when (status) {
+        OtherServerConnectionStatus.Offline -> colors.secondaryText
+        OtherServerConnectionStatus.SignInFailed -> colors.danger
+        else -> colors.tertiaryText
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(top = if (group.isFirst) 0.dp else 4.dp)
+            .padding(start = DrawerMetrics.rowEdge, end = endPadding)
+            .heightIn(min = OpenCodeMinTapTarget)
+            .testTag("drawer-server-${group.server.persistenceID}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DrawerHeaderLabel(
+            title = group.serverName,
+            foldState = foldState,
+            onToggle = onToggle,
+            items = menu,
+            modifier = Modifier.weight(1f),
+            clip = Modifier.heightIn(min = OpenCodeMinTapTarget).clip(RoundedCornerShape(DrawerMetrics.rowCornerRadius)),
+            padding = Modifier.padding(start = DrawerMetrics.textInset, end = 2.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DrawerTunables.projectIconGap),
+            ) {
+                Box(Modifier.size(tileSide), contentAlignment = Alignment.CenterStart) {
+                    OpenCodeIcon(
+                        SFSymbol.ServerRack,
+                        contentDescription = null,
+                        size = 18.dp,
+                        tint = colors.tertiaryText,
+                    )
+                }
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = group.serverName,
+                        style = OpenCodeTextStyles.footnote.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
+                        color = colors.secondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (statusText != null) {
+                        Text(
+                            text = statusText,
+                            style = OpenCodeTextStyles.caption1,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (showBadge) {
+                        DrawerListCountBadge(group.hiddenCount)
+                    }
+                }
+                if (showMark && group.hiddenMark != null) {
+                    DrawerListHiddenMarkView(
+                        mark = group.hiddenMark,
+                        reducedMotion = reducedMotion,
+                        increasedContrast = increasedContrast,
+                    )
+                }
+            }
+        }
+        CompositionLocalProvider(LocalContentColor provides colors.tertiaryText) {
+            when (status) {
+                OtherServerConnectionStatus.Offline -> OpenCodeIconButton(
+                    SFSymbol.ArrowClockwise,
+                    contentDescription = stringResource(CoreR.string.common_try_again),
+                    onClick = onRetry,
+                    style = OpenCodeIconButtonStyle.Standard,
+                    iconSize = 18.dp,
+                )
+                OtherServerConnectionStatus.SignInFailed -> OpenCodeIconButton(
+                    SFSymbol.Key,
+                    contentDescription = stringResource(R.string.drawer_server_edit),
+                    onClick = onEdit,
+                    style = OpenCodeIconButtonStyle.Standard,
+                    iconSize = 18.dp,
+                )
+                else -> OpenCodeIconButton(
+                    SFSymbol.Plus,
+                    contentDescription = stringResource(R.string.drawer_new_session_on_server, group.serverName),
+                    onClick = onNewSession,
+                    style = OpenCodeIconButtonStyle.Standard,
+                    iconSize = 18.dp,
+                )
+            }
+        }
+    }
+}
+
+/** Non-blocking inline status row for a shown server that is offline or refused sign-in. */
+@Composable
+fun DrawerServerIssueRow(
+    issue: DrawerServerIssue,
+    onRetry: () -> Unit,
+    onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = OpenCodeTheme.colors
+    val isSignIn = issue.status == OtherServerConnectionStatus.SignInFailed
+    val symbol = if (isSignIn) SFSymbol.Key else SFSymbol.ExclamationmarkCircle
+    val tint = if (isSignIn) colors.danger else colors.secondaryText
+    val statusText = stringResource(if (isSignIn) R.string.drawer_server_sign_in_failed else R.string.drawer_server_offline)
+    val actionLabel = stringResource(if (isSignIn) CoreR.string.common_edit else CoreR.string.common_try_again)
+    val action = if (isSignIn) onEdit else onRetry
+    val shape = RoundedCornerShape(OpenCodeRadius.sm)
+    Row(
+        modifier
+            .padding(horizontal = DrawerMetrics.rowEdge)
+            .padding(vertical = 4.dp)
+            .fillMaxWidth()
+            .background(OpenCodeSurfaces.color, shape)
+            .openCodeHairline(shape)
+            .padding(start = DrawerMetrics.textInset, end = 4.dp)
+            .heightIn(min = OpenCodeMinTapTarget)
+            .testTag("drawer-server-issue-${issue.server.persistenceID}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OpenCodeIcon(
+            symbol = symbol,
+            contentDescription = null,
+            size = 16.dp,
+            tint = tint,
+        )
+        Text(
+            text = "${issue.serverName} · $statusText",
+            style = OpenCodeTextStyles.footnote,
+            color = colors.secondaryText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = action,
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            modifier = Modifier.testTag("drawer-server-issue-action"),
+        ) {
+            Text(actionLabel, style = OpenCodeTextStyles.footnote, fontWeight = FontWeight.SemiBold)
         }
     }
 }

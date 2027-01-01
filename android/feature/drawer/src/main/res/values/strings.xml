@@ -51,6 +51,7 @@
     <string name="drawer_section_unread">Unread</string>
     <string name="drawer_section_running">Running</string>
     <string name="drawer_section_projects">Projects</string>
+    <string name="drawer_section_servers">Servers</string>
     <string name="drawer_section_collapsed_state">Collapsed</string>
     <string name="drawer_section_expanded_state">Expanded</string>
     <plurals name="drawer_show_more">
@@ -65,6 +66,9 @@
     <string name="drawer_list_options_project_subtitle">Hidden when grouped by project</string>
     <string name="drawer_list_options_count">Session count</string>
     <string name="drawer_list_options_count_subtitle">On collapsed sections</string>
+    <string name="drawer_list_options_servers">Servers</string>
+    <string name="drawer_new_session_on_server">New Session on %1$s</string>
+    <string name="drawer_choose_server">Choose server</string>
     <plurals name="drawer_catch_up_session_count">
         <item quantity="one">%1$d session</item>
         <item quantity="other">%1$d sessions</item>

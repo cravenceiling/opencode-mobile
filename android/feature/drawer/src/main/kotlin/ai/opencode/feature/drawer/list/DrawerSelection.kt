@@ -18,7 +18,9 @@ import ai.opencode.core.ui.RollingNumber
 import ai.opencode.core.ui.SFSymbol
 import ai.opencode.feature.drawer.HomeFeature
 import ai.opencode.feature.drawer.InboxSidebarFeature
+import ai.opencode.feature.drawer.OtherServerAction
 import ai.opencode.feature.drawer.R
+import ai.opencode.feature.drawer.ServerSessionKey
 import ai.opencode.feature.drawer.SidebarAction
 import ai.opencode.feature.drawer.SidebarHideTarget
 import ai.opencode.feature.drawer.SidebarProjection
@@ -26,12 +28,13 @@ import ai.opencode.feature.drawer.SidebarPrompt
 import ai.opencode.feature.drawer.SidebarSort
 import ai.opencode.feature.drawer.archivedSearchResults
 import ai.opencode.feature.drawer.drawerSessions
-import ai.opencode.feature.drawer.isHidden
-import ai.opencode.feature.drawer.isMuted
-import ai.opencode.feature.drawer.isPinned
 import ai.opencode.feature.drawer.isUnread
+import ai.opencode.feature.drawer.otherServerStatusSnapshot
+import ai.opencode.feature.drawer.recentSessionsFirst
+import ai.opencode.feature.drawer.resolveRowKey
 import ai.opencode.feature.system.SessionWindowTarget
 import ai.opencode.feature.system.WindowsClient
+import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.model.OpenCodeSession
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -189,31 +192,87 @@ internal fun DrawerSelectionBar(
     }
 }
 
+/** A chosen row resolved to the server and session it names. */
+private data class SelectedDrawerRow(
+    val rowKey: String,
+    val serverID: String,
+    val server: OpenCodeServer,
+    val session: OpenCodeSession,
+)
+
+private fun HomeFeature.State.resolveSelectedRow(rowKey: String): SelectedDrawerRow? {
+    val currentID = server.persistenceID
+    val (serverID, sessionID) = ServerSessionKey.parseRowKey(currentID, rowKey)
+    if (serverID == currentID) {
+        val listed = drawerSessions(includingHidden = true)
+        val session = (listed.pinned + listed.recents).firstOrNull { it.id == sessionID } ?: return null
+        return SelectedDrawerRow(rowKey, serverID, server, session)
+    }
+    val (targetServer, session) = resolveRowKey(rowKey) ?: return null
+    return SelectedDrawerRow(rowKey, targetServer.persistenceID, targetServer, session)
+}
+
+private fun HomeFeature.State.isRowUnread(row: SelectedDrawerRow): Boolean =
+    if (row.serverID == server.persistenceID) {
+        isUnread(row.session)
+    } else {
+        otherServers[row.serverID]?.let { otherServerStatusSnapshot(it).isUnread(row.session) } ?: false
+    }
+
+private fun HomeFeature.State.isRowHidden(row: SelectedDrawerRow): Boolean {
+    val key = ServerSessionKey.encode(row.serverID, row.session.id)
+    return key in hiddenSessionKeys || key in sidebar.hiddenEntries
+}
+
+/** Chosen archived sessions, this server's and any shown server's. */
+private fun HomeFeature.State.selectedArchivedRows(rowKeys: Set<String>): List<Pair<OpenCodeServer, OpenCodeSession>> {
+    val current = archivedSearchResults().filter { it.id in rowKeys }.map { server to it }
+    val query = search.trim()
+    if (query.isEmpty() || otherServers.isEmpty()) return current
+    val others = otherServers.values.flatMap { other ->
+        val serverID = other.server.persistenceID
+        val active = other.snapshot.sessions.filter { !it.isArchived }.mapTo(HashSet()) { it.id }
+        (other.archivedSearchMatches + other.archived + other.snapshot.sessions.filter { it.isArchived })
+            .filter {
+                it.parentID == null && it.id !in active && it.id !in other.unarchivingIDs && it.id !in other.archivedIDs &&
+                    it.id !in other.recentlyDeletedIDs && it.title.contains(query, ignoreCase = true) &&
+                    ServerSessionKey.encode(serverID, it.id) in rowKeys
+            }
+            .distinctBy { it.id }
+            .sortedWith(recentSessionsFirst)
+            .map { other.server to it }
+    }
+    return current + others
+}
+
 /**
  * The chosen sessions' actions: Mark as Read (Mark as Unread when none is unread), Archive and
  * Delete as icons; Mute or Unmute, Pin or Unpin, sections, manual order, Hide or Unhide and, for
  * one session where the device has several windows, Open in New Window behind ⋮.
- * Each action ends the selection.
+ * Each action names the server its session lives on, and ends the selection.
  */
 internal fun selectionActions(
     store: StoreOf<HomeFeature.State, HomeFeature.Action>,
     selection: DrawerSelection,
 ): Pair<List<DrawerRowMenuItem>, List<DrawerRowMenuItem>> {
     val state = store.state
+    val currentID = state.server.persistenceID
     val ids = selection.ids.toList()
-    val archived = state.archivedSearchResults().filter { it.id in selection.ids }
+    val archived = state.selectedArchivedRows(selection.ids)
     if (archived.isNotEmpty()) return archivedSelectionActions(store, selection, archived) to emptyList()
-    val listed = state.drawerSessions(includingHidden = true)
-    val sessions = (listed.pinned + listed.recents).filter { it.id in selection.ids }
+    val rows = ids.mapNotNull { state.resolveSelectedRow(it) }
+    fun keyOf(row: SelectedDrawerRow) = ServerSessionKey.encode(row.serverID, row.session.id)
+    fun serverOf(row: SelectedDrawerRow) = row.serverID.takeIf { it != currentID }
     var anyUnread = false
     var allMuted = true
     var allPinned = true
     var allHidden = true
-    for (session in sessions) {
-        if (state.isUnread(session)) anyUnread = true
-        if (!state.isMuted(session.id)) allMuted = false
-        if (!state.isPinned(session.id)) allPinned = false
-        if (!state.isHidden(session.id)) allHidden = false
+    for (row in rows) {
+        val key = keyOf(row)
+        if (state.isRowUnread(row)) anyUnread = true
+        if (key !in state.mutedSessionKeys) allMuted = false
+        if (key !in state.pinnedSessionKeys) allPinned = false
+        if (!state.isRowHidden(row)) allHidden = false
     }
 
     val main = listOf(
@@ -221,11 +280,21 @@ internal fun selectionActions(
             if (anyUnread) localized(R.string.drawer_mark_as_read) else localized(R.string.drawer_mark_as_unread),
             if (anyUnread) SFSymbol.EnvelopeOpen else SFSymbol.EnvelopeBadge,
         ) {
-            for (session in sessions) {
+            for (row in rows) {
                 if (!anyUnread) {
-                    store.send(HomeFeature.Action.MarkUnread(session.id))
-                } else if (state.isUnread(session)) {
-                    store.send(HomeFeature.Action.MarkRead(session.id))
+                    store.send(HomeFeature.Action.MarkUnread(row.session.id, serverOf(row)))
+                } else if (state.isRowUnread(row)) {
+                    store.send(HomeFeature.Action.MarkRead(row.session.id, serverOf(row)))
+                }
+            }
+            selection.clear()
+        },
+        DrawerRowMenuItem(localized(R.string.drawer_archive), SFSymbol.Archivebox) {
+            for (row in rows) {
+                if (row.serverID == currentID) {
+                    store.send(HomeFeature.Action.InboxSidebar(InboxSidebarFeature.Action.ArchiveTapped(row.session.id, row.session.title)))
+                } else {
+                    store.send(HomeFeature.Action.OtherServer(OtherServerAction.ArchiveTapped(row.serverID, row.session.id, row.session.title)))
                 }
             }
             selection.clear()
@@ -233,7 +302,12 @@ internal fun selectionActions(
         DrawerRowMenuItem(localized(CoreR.string.common_delete), SFSymbol.Trash) {
             if (ids.size == 1) {
                 // One session asks in the existing words ([ai.opencode.feature.drawer.HomeDeleteConfirmation]).
-                store.send(HomeFeature.Action.DeleteSessionTapped(ids[0]))
+                val row = rows.firstOrNull()
+                if (row != null) {
+                    store.send(HomeFeature.Action.DeleteSessionTapped(row.session.id, serverOf(row)))
+                } else {
+                    store.send(HomeFeature.Action.DeleteSessionTapped(ids[0]))
+                }
                 selection.clear()
             } else {
                 selection.confirmingDelete = true
@@ -244,16 +318,16 @@ internal fun selectionActions(
     val overflow = mutableListOf<DrawerRowMenuItem>()
     overflow.add(
         DrawerRowMenuItem(if (allMuted) localized(R.string.drawer_unmute) else localized(R.string.drawer_mute), if (allMuted) SFSymbol.Bell else SFSymbol.BellSlash) {
-            for (session in sessions) {
-                if (state.isMuted(session.id) == allMuted) store.send(HomeFeature.Action.ToggleMute(session.id))
+            for (row in rows) {
+                if ((keyOf(row) in state.mutedSessionKeys) == allMuted) store.send(HomeFeature.Action.ToggleMute(row.session.id, serverOf(row)))
             }
             selection.clear()
         },
     )
     overflow.add(
         DrawerRowMenuItem(if (allPinned) localized(R.string.drawer_unpin) else localized(R.string.drawer_pin), if (allPinned) SFSymbol.PinSlash else SFSymbol.Pin) {
-            for (session in sessions) {
-                if (state.isPinned(session.id) == allPinned) store.send(HomeFeature.Action.TogglePin(session.id))
+            for (row in rows) {
+                if ((keyOf(row) in state.pinnedSessionKeys) == allPinned) store.send(HomeFeature.Action.TogglePin(row.session.id, serverOf(row)))
             }
             selection.clear()
         },
@@ -261,19 +335,25 @@ internal fun selectionActions(
     if (ids.size == 1) {
         overflow.add(
             DrawerRowMenuItem(localized(CoreR.string.common_rename), SFSymbol.Pencil) {
-                store.send(HomeFeature.Action.RenameSessionTapped(ids[0]))
+                val row = rows.firstOrNull()
+                if (row != null) {
+                    store.send(HomeFeature.Action.RenameSessionTapped(row.session.id, serverOf(row)))
+                } else {
+                    store.send(HomeFeature.Action.RenameSessionTapped(ids[0]))
+                }
                 selection.clear()
             },
         )
     }
-    val chosen = sessions.map { it.id }
+    val chosen = rows.map { it.rowKey }
+    val pinnedKeys = rows.mapTo(HashSet()) { keyOf(it) }
     fun sidebarItem(title: Int, symbol: SFSymbol, action: SidebarAction) = overflow.add(
         DrawerRowMenuItem(localized(title), symbol) {
             store.send(HomeFeature.Action.Sidebar(action))
             selection.clear()
         },
     )
-    if (chosen.isNotEmpty() && sessions.none { state.isPinned(it.id) }) {
+    if (chosen.isNotEmpty() && pinnedKeys.none { it in state.pinnedSessionKeys }) {
         sidebarItem(R.string.drawer_sidebar_move_to_section, SFSymbol.Folder, SidebarAction.ShowPrompt(SidebarPrompt.PickSection(chosen)))
         if (chosen.size == 1 && state.search.isEmpty() && state.sidebar.preferences.sort == SidebarSort.Manual) {
             val siblings = SidebarProjection.manualSiblings(state, chosen[0])
@@ -287,19 +367,25 @@ internal fun selectionActions(
     if (allHidden) {
         overflow.add(
             DrawerRowMenuItem(localized(R.string.drawer_unhide), SFSymbol.Eye) {
-                for (session in sessions) store.send(HomeFeature.Action.ToggleHidden(session.id))
+                for (row in rows) store.send(HomeFeature.Action.ToggleHidden(row.session.id, serverOf(row)))
                 selection.clear()
             },
         )
     } else if (state.sidebar.preferences.sort == SidebarSort.Recent) {
-        val hideable = chosen.filterNot(state::isHidden)
+        val hidden = rows.filter { state.isRowHidden(it) }.mapTo(HashSet()) { it.rowKey }
+        val hideable = chosen.filterNot { it in hidden }
         sidebarItem(R.string.drawer_whats_new_hide, SFSymbol.EyeSlash, SidebarAction.ShowPrompt(SidebarPrompt.Hide(SidebarHideTarget.Sessions(hideable))))
     }
     val windows = dependency(WindowsClient)
     if (ids.size == 1 && windows.isAvailable()) {
         overflow.add(
             DrawerRowMenuItem(localized(R.string.drawer_open_in_new_window), SFSymbol.MacwindowBadgePlus) {
-                windows.open(SessionWindowTarget(serverID = state.server.persistenceID, sessionID = ids[0]))
+                val row = rows.firstOrNull()
+                if (row != null) {
+                    windows.open(SessionWindowTarget(serverID = row.serverID, sessionID = row.session.id))
+                } else {
+                    windows.open(SessionWindowTarget(serverID = currentID, sessionID = ids[0]))
+                }
                 selection.clear()
             },
         )
@@ -311,23 +397,30 @@ internal fun selectionActions(
 private fun archivedSelectionActions(
     store: StoreOf<HomeFeature.State, HomeFeature.Action>,
     selection: DrawerSelection,
-    rows: List<OpenCodeSession>,
+    rows: List<Pair<OpenCodeServer, OpenCodeSession>>,
 ): List<DrawerRowMenuItem> {
+    val currentID = store.state.server.persistenceID
     return listOf(
         DrawerRowMenuItem(localized(R.string.drawer_unarchive), SFSymbol.TrayAndArrowDown) {
-            for (row in rows) {
-                store.send(HomeFeature.Action.InboxSidebar(InboxSidebarFeature.Action.UnarchiveTapped(row.id, row.title)))
+            for ((server, row) in rows) {
+                if (server.persistenceID == currentID) {
+                    store.send(HomeFeature.Action.InboxSidebar(InboxSidebarFeature.Action.UnarchiveTapped(row.id, row.title)))
+                } else {
+                    store.send(HomeFeature.Action.OtherServer(OtherServerAction.UnarchiveTapped(server.persistenceID, row.id, row.title)))
+                }
             }
             selection.clear()
         },
         DrawerRowMenuItem(localized(CoreR.string.common_delete), SFSymbol.Trash) {
-            // Delete reads the sessions Home lists, so the archived ones join it first.
-            for (row in rows) {
-                store.send(HomeFeature.Action.InboxSidebar(InboxSidebarFeature.Action.ArchivedRowTapped(row.id)))
+            // Delete reads the sessions Home lists, so this server's archived ones join it first.
+            for ((server, row) in rows) {
+                if (server.persistenceID == currentID) store.send(HomeFeature.Action.InboxSidebar(InboxSidebarFeature.Action.ArchivedRowTapped(row.id)))
             }
-            for (id in selection.ids - rows.map { it.id }.toSet()) selection.toggle(id)
+            val archivedKeys = rows.mapTo(HashSet()) { (server, row) -> ServerSessionKey.rowKey(currentID, server.persistenceID, row.id) }
+            for (id in selection.ids - archivedKeys) selection.toggle(id)
             if (rows.size == 1) {
-                store.send(HomeFeature.Action.DeleteSessionTapped(rows[0].id))
+                val (server, row) = rows[0]
+                store.send(HomeFeature.Action.DeleteSessionTapped(row.id, server.persistenceID.takeIf { it != currentID }))
                 selection.clear()
             } else {
                 selection.confirmingDelete = true
@@ -346,8 +439,10 @@ internal fun DeleteSelectionConfirmation(store: StoreOf<HomeFeature.State, HomeF
         text = { Text(stringResource(R.string.drawer_delete_sessions_message)) },
         confirmButton = {
             TextButton(onClick = {
+                val currentID = store.state.server.persistenceID
                 for (id in selection.ids) {
-                    store.send(HomeFeature.Action.DeleteSessionTapped(id))
+                    val (serverID, sessionID) = ServerSessionKey.parseRowKey(currentID, id)
+                    store.send(HomeFeature.Action.DeleteSessionTapped(sessionID, serverID.takeIf { it != currentID }))
                     store.send(HomeFeature.Action.DeleteSessionConfirmed)
                 }
                 selection.clear()

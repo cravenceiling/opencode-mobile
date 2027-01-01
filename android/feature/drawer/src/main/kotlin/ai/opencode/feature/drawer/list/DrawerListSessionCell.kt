@@ -8,6 +8,7 @@ import ai.opencode.core.ui.OpenCodeTextStyles
 import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.core.ui.accessibilityFocusRequest
 import ai.opencode.feature.drawer.HomeFeature.State.Indicator
+import ai.opencode.feature.drawer.OtherServerConnectionStatus
 import ai.opencode.feature.drawer.R
 import ai.opencode.feature.drawer.motion.DrawerTimeReveal
 import ai.opencode.feature.drawer.style.DrawerMetrics
@@ -156,10 +157,10 @@ fun DrawerListSessionCell(
 ) {
     val colors = OpenCodeTheme.colors
     val density = LocalDensity.current
-    val hold = remember(row.session.id) { DrawerRowHoldState() }
+    val hold = remember(row.rowKey) { DrawerRowHoldState() }
     val currentActions by rememberUpdatedState(actions)
-    val key = remember(row.session.id) { DrawerPinDrag.ItemKey.Row(row.session.id) }
-    val rowCoordinates = remember(row.session.id) { arrayOfNulls<LayoutCoordinates>(1) }
+    val key = remember(row.rowKey) { DrawerPinDrag.ItemKey.Row(row.rowKey) }
+    val rowCoordinates = remember(row.rowKey) { arrayOfNulls<LayoutCoordinates>(1) }
     val selectedText = stringResource(R.string.drawer_row_selected)
     val notSelectedText = stringResource(R.string.drawer_row_not_selected)
     val selectLabel = stringResource(R.string.drawer_row_select_action)
@@ -182,7 +183,7 @@ fun DrawerListSessionCell(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     // A row leaving the list mid-drag or mid-landing ends it.
-    DisposableEffect(row.session.id) {
+    DisposableEffect(row.rowKey) {
         onDispose { currentActions.dismantled() }
     }
 
@@ -323,7 +324,7 @@ fun DrawerListSessionCell(
                 }
                 .drawerRowInteraction(
                     interaction = DrawerRowInteraction(
-                        sessionID = row.session.id,
+                        sessionID = row.rowKey,
                         reorderable = row.unsent == null && row.draggable,
                         holdable = row.unsent == null,
                         isPinnedSection = row.isPinnedSection,
@@ -343,7 +344,7 @@ fun DrawerListSessionCell(
                 // Ahead of the clearing below, which would drop its marker.
                 .accessibilityFocusRequest(returnFocus)
                 .clearAndSetSemantics {
-                    testTag = "drawer-session-row-${row.session.id}"
+                    testTag = "drawer-session-row-${row.rowKey}"
                     contentDescription = row.session.title
                     // `selected` would make the row checkable, and TalkBack would offer "double-tap
                     // to toggle" on a row that opens. While the drawer selects, the words say
@@ -505,21 +506,38 @@ private fun DesignedRowBody(
                 }
             }
             if (design.twoLine) {
-                val project = when {
-                    design.showProject -> row.project?.name
-                    row.hiddenUntilReply -> stringResource(R.string.drawer_sidebar_hidden_until_reply)
-                    else -> null
+                val serverLabel = row.serverLabel
+                val meta = if (serverLabel != null) {
+                    val parts = mutableListOf(serverLabel)
+                    if (design.showProject && row.project != null) parts += row.project.name
+                    when (row.serverStatus) {
+                        OtherServerConnectionStatus.Offline -> parts += stringResource(R.string.drawer_server_offline)
+                        OtherServerConnectionStatus.SignInFailed -> parts += stringResource(R.string.drawer_server_sign_in_failed)
+                        else -> Unit
+                    }
+                    parts.joinToString(" · ")
+                } else {
+                    when {
+                        design.showProject -> row.project?.name
+                        row.hiddenUntilReply -> stringResource(R.string.drawer_sidebar_hidden_until_reply)
+                        else -> null
+                    }
+                }
+                val metaColor = when {
+                    serverLabel != null && row.serverStatus == OtherServerConnectionStatus.SignInFailed -> colors.danger
+                    serverLabel != null && row.serverStatus == OtherServerConnectionStatus.Offline -> colors.secondaryText
+                    else -> colors.tertiaryText
                 }
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (project != null) {
+                    if (meta != null) {
                         Text(
-                            text = project,
+                            text = meta,
                             style = metaStyle,
-                            color = colors.tertiaryText,
+                            color = metaColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -537,7 +555,7 @@ private fun DesignedRowBody(
                         )
                     }
                 }
-                if (design.showProject && row.hiddenUntilReply) {
+                if (row.hiddenUntilReply && (design.showProject || serverLabel != null)) {
                     Text(
                         text = stringResource(R.string.drawer_sidebar_hidden_until_reply),
                         style = metaStyle,

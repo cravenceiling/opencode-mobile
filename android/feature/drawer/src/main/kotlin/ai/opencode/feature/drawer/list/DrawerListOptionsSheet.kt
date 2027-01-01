@@ -7,6 +7,7 @@ import ai.opencode.core.ui.OpenCodeSwitch
 import ai.opencode.core.ui.OpenCodeTextStyles
 import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.feature.composer.OpenCodeBottomSheet
+import ai.opencode.feature.drawer.OtherServerConnectionStatus
 import ai.opencode.feature.drawer.R
 import ai.opencode.feature.drawer.SidebarAction
 import ai.opencode.feature.drawer.SidebarPrompt
@@ -18,6 +19,8 @@ import ai.opencode.core.ui.SFSymbol
 import androidx.compose.ui.text.style.TextOverflow
 import ai.opencode.feature.settings.R as SettingsR
 import ai.opencode.feature.settings.SettingsSegmentedControl
+import ai.opencode.server.OpenCodeServer
+import ai.opencode.server.friendlyName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,6 +63,11 @@ internal fun DrawerListOptionsSheet(
     onShowsCountChange: (Boolean) -> Unit,
     onSidebar: (SidebarAction) -> Unit,
     onDismiss: () -> Unit,
+    servers: List<OpenCodeServer> = emptyList(),
+    currentServerID: String = "",
+    hiddenServerIDs: Set<String> = emptySet(),
+    serverStatuses: Map<String, OtherServerConnectionStatus> = emptyMap(),
+    onServerShownChange: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val colors = OpenCodeTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -73,6 +81,10 @@ internal fun DrawerListOptionsSheet(
     val noneTitle = stringResource(CoreR.string.core_session_list_grouping_none_title)
     val statusTitle = stringResource(CoreR.string.core_session_list_grouping_status_title)
     val projectTitle = stringResource(CoreR.string.core_session_list_grouping_project_title)
+    val serverTitle = stringResource(CoreR.string.core_session_list_grouping_server_title)
+    val isMultiServer = servers.size > 1
+    val groupingOptions = if (isMultiServer) sort.groupings else sort.groupings.filter { it != SessionListGrouping.Server }
+    val selectedGrouping = if (grouping in groupingOptions) grouping else SessionListGrouping.None
 
     OpenCodeBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -126,13 +138,14 @@ internal fun DrawerListOptionsSheet(
                 modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
             )
             SettingsSegmentedControl(
-                options = sort.groupings,
-                selected = grouping,
+                options = groupingOptions,
+                selected = selectedGrouping,
                 title = { option ->
                     when (option) {
                         SessionListGrouping.None -> noneTitle
                         SessionListGrouping.Status -> statusTitle
                         SessionListGrouping.Project -> projectTitle
+                        SessionListGrouping.Server -> serverTitle
                     }
                 },
                 onSelect = onGroupingChange,
@@ -164,6 +177,34 @@ internal fun DrawerListOptionsSheet(
                 checked = showsCount,
                 onCheckedChange = onShowsCountChange,
             )
+
+            if (isMultiServer) {
+                Text(
+                    text = stringResource(R.string.drawer_list_options_servers),
+                    style = OpenCodeTextStyles.caption1.copy(fontWeight = FontWeight.Medium),
+                    color = colors.tertiaryText,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                )
+                val visibleCount = servers.count { it.persistenceID !in hiddenServerIDs }
+                servers.forEachIndexed { index, server ->
+                    val checked = server.persistenceID !in hiddenServerIDs
+                    val subtitle = when (serverStatuses[server.persistenceID]) {
+                        OtherServerConnectionStatus.Offline -> stringResource(R.string.drawer_server_offline)
+                        OtherServerConnectionStatus.SignInFailed -> stringResource(R.string.drawer_server_sign_in_failed)
+                        OtherServerConnectionStatus.Connecting -> stringResource(R.string.drawer_server_connecting_state)
+                        OtherServerConnectionStatus.Connected -> stringResource(R.string.drawer_server_menu_connected)
+                        null -> null
+                    }
+                    ListOptionToggleRow(
+                        title = server.friendlyName(among = servers),
+                        subtitle = subtitle,
+                        checked = checked,
+                        onCheckedChange = { on -> if (on || visibleCount > 1) onServerShownChange(server.persistenceID, on) },
+                        enabled = !(checked && visibleCount <= 1),
+                    )
+                    if (index < servers.lastIndex) HorizontalDivider(color = colors.rowDivider)
+                }
+            }
 
             Text(
                 text = stringResource(R.string.drawer_sidebar_sections),
@@ -216,6 +257,7 @@ private fun ListOptionToggleRow(
     subtitle: String?,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
 ) {
     val colors = OpenCodeTheme.colors
     val stateText = if (checked) {
@@ -227,7 +269,7 @@ private fun ListOptionToggleRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = OpenCodeMinTapTarget)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .semantics { stateDescription = stateText }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -237,7 +279,7 @@ private fun ListOptionToggleRow(
             Text(
                 text = title,
                 style = OpenCodeTextStyles.subheadline,
-                color = colors.text,
+                color = if (enabled) colors.text else colors.tertiaryText,
             )
             if (subtitle != null) {
                 Text(
@@ -247,6 +289,6 @@ private fun ListOptionToggleRow(
                 )
             }
         }
-        OpenCodeSwitch(checked = checked, onCheckedChange = null)
+        OpenCodeSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }

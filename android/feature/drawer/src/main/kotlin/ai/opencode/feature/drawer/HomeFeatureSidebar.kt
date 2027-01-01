@@ -15,6 +15,7 @@ import ai.opencode.core.store.Reducer
 import ai.opencode.core.store.cancellable
 import ai.opencode.feature.drawer.HomeFeature.Action
 import ai.opencode.feature.drawer.HomeFeature.State
+import ai.opencode.feature.drawer.list.DrawerListModel
 import ai.opencode.server.model.OpenCodeSession
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
@@ -45,6 +46,11 @@ private fun State.updatingHiddenEntries(transform: (Map<String, SidebarHiddenEnt
 private fun State.updatingManualOrder(transform: (Map<String, List<String>>) -> Map<String, List<String>>): State =
     writingThrough(SidebarSharedKeys.manualOrder, sidebar.manualOrder, transform) { copy(sidebar = sidebar.copy(manualOrder = it)) }
 
+private fun State.updatingMultiServerManualOrder(transform: (List<String>) -> List<String>): State =
+    writingThrough(SidebarSharedKeys.multiServerManualOrder, sidebar.multiServerManualOrder, transform) {
+        copy(sidebar = sidebar.copy(multiServerManualOrder = it))
+    }
+
 private fun State.prompting(prompt: SidebarPrompt?): State =
     if (sidebar.prompt == prompt) this else copy(sidebar = sidebar.copy(prompt = prompt))
 
@@ -58,27 +64,34 @@ val State.effectiveHiddenEntries: Map<String, SidebarHiddenEntry>
         return result
     }
 
+/** The `"$serverID|$sessionID"` key a drawer row key names, this server's or another's. */
+private fun State.sectionKey(rowKey: String): String {
+    val (serverID, sessionID) = ServerSessionKey.parseRowKey(server.persistenceID, rowKey)
+    return ServerSessionKey.encode(serverID, sessionID)
+}
+
 fun State.sidebarSectionID(sessionID: String): String? {
-    val key = sessionKey(sessionID)
+    val key = sectionKey(sessionID)
     return sidebar.sections.firstOrNull { key in it.sessionKeys }?.id
 }
 
+/** The earliest deadline hiding anything on the servers the drawer shows. */
 private val State.nextHiddenExpiry: Instant?
     get() {
         if (sidebar.hiddenEntries.isEmpty()) return null
-        val prefix = "${server.persistenceID}|"
+        val prefixes = (otherServers.keys + server.persistenceID).map { "$it|" }
         var earliest: Instant? = null
         for ((key, entry) in sidebar.hiddenEntries) {
-            if (entry is SidebarHiddenEntry.Until && key.startsWith(prefix) && (earliest == null || entry.deadline < earliest)) {
-                earliest = entry.deadline
-            }
+            if (entry !is SidebarHiddenEntry.Until) continue
+            if (prefixes.none { key.startsWith(it) }) continue
+            if (earliest == null || entry.deadline < earliest) earliest = entry.deadline
         }
         return earliest
     }
 
 internal fun State.clearingHiddenSession(sessionID: String): State {
     if (hiddenSessionKeys.isEmpty() && sidebar.hiddenEntries.isEmpty()) return this
-    val key = sessionKey(sessionID)
+    val key = sectionKey(sessionID)
     var s = this
     if (key in hiddenSessionKeys) s = s.updatingHiddenSessionKeys { it - key }
     if (key in sidebar.hiddenEntries) s = s.updatingHiddenEntries { it - key }
@@ -122,37 +135,61 @@ internal fun wakingHiddenSessions(parent: Reducer<State, Action>): Reducer<State
         before.sessions === after.sessions &&
         before.attentionSessionIDs === after.attentionSessionIDs &&
         before.activeSessionIDs === after.activeSessionIDs &&
-        before.runningJobs === after.runningJobs
+        before.runningJobs === after.runningJobs &&
+        before.otherServers === after.otherServers
     ) {
         return@Reducer reduced
     }
     val (s, woken) = after.pruningHiddenSessions()
     val effects = mutableListOf(reduced.effect)
-    if (woken.isNotEmpty()) effects += Effect.cancel(woken.map { HomeFeature.CancelID.ViewReceipt(it) })
+    if (woken.isNotEmpty()) effects += Effect.cancel(woken)
     val deadline = s.nextHiddenExpiry
     if (rechecks || deadline != before.nextHiddenExpiry) effects += scheduleHiddenExpiry(deadline)
     Reduced(s, Effect.merge(effects))
 }
 
-private fun State.pruningHiddenSessions(): Pair<State, List<String>> {
+/** Unhides what expired or was replied to on every server, cancelling each woken session's view receipt. */
+private fun State.pruningHiddenSessions(): Pair<State, List<Any>> {
     if (sidebar.hiddenEntries.isEmpty()) return this to emptyList()
-    val (unhide, markUnread) = SidebarHideRules.expiredOrReplied(
+    val now = dependency(DateClient).now()
+    val current = SidebarHideRules.expiredOrReplied(
         serverID = server.persistenceID,
         entries = sidebar.hiddenEntries,
         sessions = sessions,
         status = statusSnapshot(),
         selectedSessionID = sessionDetail?.session?.id,
-        now = dependency(DateClient).now(),
+        now = now,
     )
+    val others = otherServers.values.map { other ->
+        other to SidebarHideRules.expiredOrReplied(
+            serverID = other.server.persistenceID,
+            entries = sidebar.hiddenEntries,
+            sessions = other.snapshot.sessions,
+            status = otherServerStatusSnapshot(other, now),
+            selectedSessionID = null,
+            now = now,
+        )
+    }
+    val unhide = current.unhideKeys + others.flatMap { it.second.unhideKeys }
     if (unhide.isEmpty()) return this to emptyList()
     val gone = unhide.toSet()
     var s = updatingHiddenEntries { it - gone }
     if (gone.any { it in hiddenSessionKeys }) s = s.updatingHiddenSessionKeys { it - gone }
-    for (id in markUnread) {
+    val woken = mutableListOf<Any>()
+    for (id in current.markUnreadIDs) {
+        woken += HomeFeature.CancelID.ViewReceipt(id)
         val session = s.sessions.firstOrNull { it.id == id } ?: continue
         s = s.markingUnreadLocally(session)
     }
-    return s.reconcilingCatchUp() to markUnread
+    for ((other, result) in others) {
+        val serverID = other.server.persistenceID
+        for (id in result.markUnreadIDs) {
+            woken += HomeFeature.CancelID.OtherServerViewReceipt(serverID, id)
+            val session = s.otherServers[serverID]?.snapshot?.sessions?.firstOrNull { it.id == id } ?: continue
+            s = s.markingOtherServerUnread(serverID, session)
+        }
+    }
+    return s.reconcilingCatchUp() to woken
 }
 
 private fun scheduleHiddenExpiry(deadline: Instant?): Effect<Action> {
@@ -195,9 +232,25 @@ internal fun HomeFeature.reduceSidebar(state: State, action: SidebarAction): Hom
                     applyHide(adopted, target.sessionIDs, action.choice)
                 }
                 is SidebarHideTarget.Section -> {
-                    if (target.serverID != s.server.persistenceID) return Reduced(s)
-                    val allowed = SidebarProjection.hideable(s, target.sectionID, shared(SharedKeys.sessionListGrouping).value).toSet()
-                    applyHide(s, target.sessionIDs.filter { it in allowed }, action.choice)
+                    val grouping = shared(SharedKeys.sessionListGrouping).value
+                    val scoped = when (grouping) {
+                        SessionListGrouping.Server -> target.sectionID == ServerSessionKey.serverSectionID(target.serverID)
+                        SessionListGrouping.Project -> target.sectionID.startsWith(DrawerListModel.projectSectionID(target.serverID, ""))
+                        else -> target.serverID == s.server.persistenceID
+                    }
+                    if (!scoped) return Reduced(s)
+                    val allowed = SidebarProjection.hideable(s, target.sectionID, grouping).toSet()
+                    val currentID = s.server.persistenceID
+                    val wanted = target.sessionIDs.mapNotNull { id ->
+                        val rowKey = if (ServerSessionKey.decode(id) != null) id else ServerSessionKey.rowKey(currentID, target.serverID, id)
+                        if (rowKey in allowed) {
+                            rowKey
+                        } else {
+                            // A flat section's Hide all lists bare IDs from every server it merges.
+                            allowed.firstOrNull { ServerSessionKey.parseRowKey(currentID, it).second == id }
+                        }
+                    }
+                    applyHide(s, wanted, action.choice)
                 }
             }
         }
@@ -207,11 +260,15 @@ internal fun HomeFeature.reduceSidebar(state: State, action: SidebarAction): Hom
         is SidebarAction.MoveManualSession -> moveManualSession(state, action.sessionID, action.delta)
 
         is SidebarAction.CreateSection -> {
-            val s = state.prompting(null)
+            var s = state.prompting(null)
             val name = action.name.trim()
             if (name.isEmpty()) return Reduced(s)
             haptics.play(Haptic.tap)
-            val keys = action.sessionIDs.mapTo(LinkedHashSet(), s::sessionKey)
+            for (rowKey in action.sessionIDs) {
+                val (srvID, sesID) = ServerSessionKey.parseRowKey(s.server.persistenceID, rowKey)
+                if (srvID != s.server.persistenceID) s = s.adoptingOtherServerSearchResult(srvID, sesID)
+            }
+            val keys = action.sessionIDs.mapTo(LinkedHashSet(), s::sectionKey)
             val created = SidebarSection(dependency(UuidClient).next().toString(), name, keys.toList())
             Reduced(s.updatingSections { assigning(it, keys, null) + created })
         }
@@ -239,7 +296,7 @@ internal fun HomeFeature.reduceSidebar(state: State, action: SidebarAction): Hom
             if (action.sectionID != null && s.sidebar.sections.none { it.id == action.sectionID }) return Reduced(s)
             if (action.sessionIDs.all { s.sidebarSectionID(it) == action.sectionID }) return Reduced(s)
             haptics.play(Haptic.selection)
-            val keys = action.sessionIDs.mapTo(LinkedHashSet(), s::sessionKey)
+            val keys = action.sessionIDs.mapTo(LinkedHashSet(), s::sectionKey)
             Reduced(s.updatingSections { assigning(it, keys, action.sectionID) })
         }
 
@@ -255,6 +312,7 @@ internal fun setManualGrouping(state: State, grouping: SessionListGrouping): Hom
 
 private fun moveManualSession(state: State, sessionID: String, delta: Int): HomeReduced {
     if (state.search.isNotEmpty() || state.sidebar.preferences.sort != SidebarSort.Manual) return Reduced(state)
+    if (state.isMultiServerList()) return moveMultiServerManualSession(state, sessionID, delta)
     val siblings = SidebarProjection.manualSiblings(state, sessionID)
     val sectionID = state.sidebarSectionID(sessionID)
     val serverID = state.server.persistenceID
@@ -272,24 +330,70 @@ private fun moveManualSession(state: State, sessionID: String, delta: Int): Home
     return Reduced(moved)
 }
 
+/** One shared manual order across every shown server's rows. */
+private fun moveMultiServerManualSession(state: State, rowKey: String, delta: Int): HomeReduced {
+    val key = state.sectionKey(rowKey)
+    val siblings = SidebarProjection.manualSiblings(state, rowKey).map(state::sectionKey)
+    val sectionID = state.sidebarSectionID(rowKey)
+    val moved = if (sectionID != null) {
+        val section = state.sidebar.sections.first { it.id == sectionID }
+        val keys = SidebarProjection.moved(section.sessionKeys, siblings, key, delta) ?: return Reduced(state)
+        state.updatingSections { sections -> sections.map { if (it.id == sectionID) it.copy(sessionKeys = keys) else it } }
+    } else {
+        val order = SidebarProjection.moved(state.sidebar.multiServerManualOrder, siblings, key, delta) ?: return Reduced(state)
+        state.updatingMultiServerManualOrder { order }
+    }
+    dependency(HapticsClient).play(Haptic.selection)
+    return Reduced(moved)
+}
+
 private fun HomeFeature.applyHide(state: State, sessionIDs: List<String>, choice: SidebarHideChoice): HomeReduced {
     if (sessionIDs.isEmpty()) return Reduced(state)
-    val wanted = sessionIDs.toSet()
+    val now = dependency(DateClient).now()
     val archiving = state.inboxSidebarStatus.archivedIDs
-    val eligible: List<OpenCodeSession> = state.sessions.filter {
-        it.id in wanted && it.parentID == null && !it.isArchived && it.id !in archiving
+    // Row keys may be bare IDs for this server or full "server|session" keys from another one.
+    val targets = sessionIDs.map { ServerSessionKey.parseRowKey(state.server.persistenceID, it) }
+    val currentIDs = targets.filter { it.first == state.server.persistenceID }.mapTo(HashSet()) { it.second }
+    val currentSessions = state.sessions.filter {
+        it.id in currentIDs && it.parentID == null && !it.isArchived && it.id !in archiving
     }
-    if (eligible.isEmpty()) return Reduced(state)
-    val deadline = choice.duration?.let { dependency(DateClient).now().plusMillis(it.inWholeMilliseconds) }
-    val updates = eligible.associate { session ->
-        state.sessionKey(session.id) to when {
-            deadline != null -> SidebarHiddenEntry.Until(deadline)
-            choice == SidebarHideChoice.UntilReply -> SidebarHiddenEntry.UntilReply(SidebarHideRules.activityMilliseconds(session))
-            else -> SidebarHiddenEntry.Forever
+    var working = state
+    val otherSessions = LinkedHashMap<String, List<OpenCodeSession>>()
+    for ((serverID, wanted) in targets.filter { it.first != state.server.persistenceID }.groupBy({ it.first }, { it.second })) {
+        for (sesID in wanted) working = working.adoptingOtherServerSearchResult(serverID, sesID)
+        val other = working.otherServers[serverID] ?: continue
+        val ids = wanted.toSet()
+        val excluded = other.recentlyDeletedIDs + other.archivedIDs
+        val eligible = other.snapshot.sessions.filter {
+            it.id in ids && it.parentID == null && !it.isArchived && it.id !in excluded
         }
+        if (eligible.isNotEmpty()) otherSessions[serverID] = eligible
+    }
+    if (currentSessions.isEmpty() && otherSessions.isEmpty()) return Reduced(state)
+    val deadline = choice.duration?.let { now.plusMillis(it.inWholeMilliseconds) }
+    fun entryFor(session: OpenCodeSession) = when {
+        deadline != null -> SidebarHiddenEntry.Until(deadline)
+        choice == SidebarHideChoice.UntilReply -> SidebarHiddenEntry.UntilReply(SidebarHideRules.activityMilliseconds(session))
+        else -> SidebarHiddenEntry.Forever
+    }
+    val updates = LinkedHashMap<String, SidebarHiddenEntry>()
+    for (session in currentSessions) updates[state.sessionKey(session.id)] = entryFor(session)
+    for ((serverID, list) in otherSessions) {
+        for (session in list) updates[ServerSessionKey.encode(serverID, session.id)] = entryFor(session)
     }
     dependency(HapticsClient).play(Haptic.tap)
-    var s = state.updatingHiddenEntries { it + updates }
+    var s = working.updatingHiddenEntries { it + updates }
     if (updates.keys.any { it in s.hiddenSessionKeys }) s = s.updatingHiddenSessionKeys { it - updates.keys }
-    return if (choice == SidebarHideChoice.UntilReply) markReadTogether(s, eligible) else Reduced(s)
+    if (choice != SidebarHideChoice.UntilReply) return Reduced(s)
+    val effects = mutableListOf<Effect<Action>>()
+    for ((serverID, list) in otherSessions) {
+        val server = s.otherServers[serverID]?.server ?: continue
+        for (session in list) {
+            s = s.markingOtherServerRead(serverID, session, now)
+            effects += acknowledgeOtherServerView(server, session)
+        }
+    }
+    if (currentSessions.isEmpty()) return Reduced(s, Effect.merge(effects))
+    val reduced = markReadTogether(s, currentSessions)
+    return Reduced(reduced.state, Effect.merge(listOf(reduced.effect) + effects))
 }

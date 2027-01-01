@@ -70,4 +70,5 @@
     <string name="core_this_device_name_tablet">태블릿</string>
     <string name="core_this_device_casual_name_phone">휴대폰</string>
     <string name="core_this_device_casual_name_tablet">태블릿</string>
+    <string name="core_session_list_grouping_server_title">서버</string>
 </resources>

@@ -188,6 +188,7 @@ internal fun redeem(link: OpenCodePairingLink, state: AppFeature.State): Reduced
     }
     val next = recorded.copy(
         pendingNotification = null,
+        pendingNewSession = null,
         connection = AppFeature.State.Connection.Pairing,
         connectionGeneration = generation,
         connectionAttempt = attempt,
